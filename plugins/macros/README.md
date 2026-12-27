@@ -2,6 +2,8 @@
 
 Records what you click in the room, plays it with a key, and changes what each click of the mouse does.
 
+Made by -Habbito.
+
 ## Macros
 
 | | |
