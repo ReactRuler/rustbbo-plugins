@@ -1,0 +1,216 @@
+[package]
+name = "macros"
+version = "1.3.0"
+edition = "2024"
+authors = ["-Habbito"]
+publish = false
+
+[package.metadata.plugin]
+icon = "icon.png"
+category = "tools"
+
+[package.metadata.plugin.name]
+en = "Macros and clicks"
+es = "Macros y clics"
+de = "Makros und Klicks"
+fr = "Macros et clics"
+it = "Macro e clic"
+pt = "Macros e cliques"
+nl = "Macro's en klikken"
+fi = "Makrot ja napsautukset"
+tr = "Makrolar ve tıklamalar"
+
+[package.metadata.plugin.description]
+en = "Records your clicks, plays them with a key and changes what each click does"
+es = "Graba tus clics, los repite con una tecla y cambia lo que hace cada clic"
+de = "Nimmt deine Klicks auf, spielt sie mit einer Taste ab und ändert, was jeder Klick tut"
+fr = "Enregistre tes clics, les rejoue avec une touche et change ce que fait chaque clic"
+it = "Registra i tuoi clic, li ripete con un tasto e cambia ciò che fa ogni clic"
+pt = "Grava seus cliques, repete com uma tecla e muda o que cada clique faz"
+nl = "Neemt je klikken op, speelt ze af met een toets en verandert wat elke klik doet"
+fi = "Tallentaa napsautuksesi, toistaa ne näppäimellä ja muuttaa, mitä kukin napsautus tekee"
+tr = "Tıklamalarını kaydeder, bir tuşla oynatır ve her tıklamanın ne yaptığını değiştirir"
+
+[package.metadata.plugin.details]
+en = """
+Choose what the left, right and double click do, alone or with Ctrl, Shift or Alt.
+
+Macros:
+- F9 begins to record what you click in the room, and F9 again ends it
+- each macro can have a key, and be repeated
+- you can add phrases, commands and windows to them
+- Escape stops the one that is running, and so does leaving the room
+
+Clicks on windows cannot be recorded."""
+es = """
+Elige qué hacen el clic izquierdo, el derecho y el doble, solos o con Ctrl, Shift o Alt.
+
+Macros:
+- F9 empieza a grabar tus clics en la sala, y F9 otra vez termina
+- cada macro puede tener una tecla y repetirse
+- puedes añadirles frases, comandos y ventanas
+- Escape detiene la que está en marcha, y salir de la sala también
+
+Los clics en ventanas no se pueden grabar."""
+de = """
+Wähle, was Linksklick, Rechtsklick und Doppelklick tun, allein oder mit Strg, Shift oder Alt.
+
+Makros:
+- F9 startet die Aufnahme deiner Klicks im Raum, und nochmal F9 beendet sie
+- jedes Makro kann eine Taste haben und wiederholt werden
+- du kannst Sätze, Befehle und Fenster hinzufügen
+- Escape stoppt das laufende Makro, und den Raum zu verlassen auch
+
+Klicks auf Fenster können nicht aufgenommen werden."""
+fr = """
+Choisis ce que font le clic gauche, le clic droit et le double clic, seuls ou avec Ctrl, Shift ou Alt.
+
+Macros :
+- F9 commence à enregistrer tes clics dans l'appart, et F9 à nouveau termine
+- chaque macro peut avoir une touche et être répétée
+- tu peux y ajouter des phrases, des commandes et des fenêtres
+- Échap arrête celle qui est en cours, et quitter l'appart aussi
+
+Les clics sur les fenêtres ne peuvent pas être enregistrés."""
+it = """
+Scegli cosa fanno il clic sinistro, il destro e il doppio, da soli o con Ctrl, Shift o Alt.
+
+Macro:
+- F9 inizia a registrare i tuoi clic nella stanza, e di nuovo F9 finisce
+- ogni macro può avere un tasto ed essere ripetuta
+- puoi aggiungere frasi, comandi e finestre
+- Esc ferma quella in corso, e anche uscire dalla stanza
+
+I clic sulle finestre non si possono registrare."""
+pt = """
+Escolha o que fazem o clique esquerdo, o direito e o duplo, sozinhos ou com Ctrl, Shift ou Alt.
+
+Macros:
+- F9 começa a gravar seus cliques no quarto, e F9 de novo termina
+- cada macro pode ter uma tecla e ser repetida
+- você pode adicionar frases, comandos e janelas
+- Esc interrompe a que está em andamento, e sair do quarto também
+
+Cliques em janelas não podem ser gravados."""
+nl = """
+Kies wat de linkerklik, rechterklik en dubbelklik doen, alleen of met Ctrl, Shift of Alt.
+
+Macro's:
+- F9 begint je klikken in de kamer op te nemen, en nog eens F9 stopt
+- elke macro kan een toets hebben en herhaald worden
+- je kunt er zinnen, commando's en vensters aan toevoegen
+- Escape stopt de macro die bezig is, en de kamer verlaten ook
+
+Klikken op vensters kunnen niet worden opgenomen."""
+fi = """
+Valitse, mitä vasen ja oikea napsautus sekä kaksoisnapsautus tekevät, yksin tai Ctrl, Shift tai Alt pohjassa.
+
+Makrot:
+- F9 aloittaa napsautustesi tallennuksen huoneessa, ja toinen F9 lopettaa sen
+- jokaisella makrolla voi olla näppäin, ja sen voi toistaa
+- voit lisätä niihin lauseita, komentoja ja ikkunoita
+- Esc pysäyttää käynnissä olevan makron, ja huoneesta poistuminen myös
+
+Ikkunoiden napsautuksia ei voi tallentaa."""
+tr = """
+Sol tık, sağ tık ve çift tıkın ne yapacağını seç: tek başına ya da Ctrl, Shift veya Alt ile.
+
+Makrolar:
+- F9 odadaki tıklamalarını kaydetmeye başlar, tekrar F9 bitirir
+- her makronun bir tuşu olabilir ve tekrarlanabilir
+- onlara cümleler, komutlar ve pencereler ekleyebilirsin
+- Esc çalışan makroyu durdurur, odadan çıkmak da
+
+Pencerelerdeki tıklamalar kaydedilemez."""
+
+[package.metadata.plugin.permissions.automation]
+en = "To play your macros. They stop with Escape or when you leave the room"
+es = "Para reproducir tus macros. Se detienen con Escape o al salir de la sala"
+de = "Um deine Makros abzuspielen. Sie stoppen mit Escape oder wenn du den Raum verlässt"
+fr = "Pour lancer tes macros. Elles s'arrêtent avec Échap ou quand tu quittes l'appart"
+it = "Per avviare le tue macro. Si fermano con Esc o quando esci dalla stanza"
+pt = "Para executar suas macros. Elas param com Esc ou quando você sai do quarto"
+nl = "Om je macro's af te spelen. Ze stoppen met Escape of als je de kamer verlaat"
+fi = "Makrojesi toistamiseen. Ne pysähtyvät Esc-näppäimellä tai kun poistut huoneesta"
+tr = "Makrolarını oynatmak için. Esc ile ya da odadan çıkınca dururlar"
+
+[package.metadata.plugin.permissions.click]
+en = "To click for you what you recorded, and with the button you choose"
+es = "Para hacer clic por ti en lo que grabaste, y con el botón que elijas"
+de = "Um für dich anzuklicken, was du aufgenommen hast, und mit der gewählten Maustaste"
+fr = "Pour cliquer à ta place sur ce que tu as enregistré, et avec le bouton que tu choisis"
+it = "Per cliccare al posto tuo ciò che hai registrato, e con il pulsante che scegli"
+pt = "Para clicar por você no que gravou, e com o botão que escolher"
+nl = "Om voor jou te klikken op wat je hebt opgenomen, en met de knop die je kiest"
+fi = "Tallentamiesi kohteiden napsauttamiseen puolestasi ja valitsemallasi painikkeella"
+tr = "Kaydettiklerine senin yerine ve seçtiğin tuşla tıklamak için"
+
+[package.metadata.plugin.permissions.furni]
+en = "To use, turn or pick up the furni you click, if you choose it"
+es = "Para usar, girar o recoger el furni en el que haces clic, si lo eliges"
+de = "Um das angeklickte Möbelstück zu benutzen, zu drehen oder aufzuheben, wenn du es willst"
+fr = "Pour utiliser, tourner ou ramasser le mobi sur lequel tu cliques, si tu le choisis"
+it = "Per usare, girare o raccogliere il furno che clicchi, se lo scegli"
+pt = "Para usar, girar ou recolher o mobi em que você clica, se escolher isso"
+nl = "Om de meubi waarop je klikt te gebruiken, te draaien of op te pakken, als je dat kiest"
+fi = "Napsauttamasi huonekalun käyttämiseen, kääntämiseen tai poimimiseen, jos niin valitset"
+tr = "Seçersen, tıkladığın mobiyi kullanmak, döndürmek ya da toplamak için"
+
+[package.metadata.plugin.permissions.inventory]
+en = "To leave your clicks alone while you are placing something"
+es = "Para no cambiar tus clics mientras colocas algo"
+de = "Um deine Klicks nicht zu ändern, während du etwas aufstellst"
+fr = "Pour ne pas toucher à tes clics pendant que tu places quelque chose"
+it = "Per non modificare i tuoi clic mentre posizioni qualcosa"
+pt = "Para não mexer nos seus cliques enquanto você coloca algo"
+nl = "Om je klikken met rust te laten terwijl je iets neerzet"
+fi = "Jotta napsautuksesi eivät muutu, kun asetat jotain paikalleen"
+tr = "Bir şey yerleştirirken tıklamalarına karışmamak için"
+
+[package.metadata.plugin.permissions.speak]
+en = "To say the phrases and commands you put in a macro"
+es = "Para decir las frases y comandos que pones en una macro"
+de = "Um die Sätze und Befehle zu sagen, die du in ein Makro einfügst"
+fr = "Pour dire les phrases et les commandes que tu mets dans une macro"
+it = "Per dire le frasi e i comandi che metti in una macro"
+pt = "Para dizer as frases e os comandos que você põe em uma macro"
+nl = "Om de zinnen en commando's te zeggen die je in een macro zet"
+fi = "Makroon lisäämiesi lauseiden ja komentojen sanomiseen"
+tr = "Bir makroya koyduğun cümleleri ve komutları söylemek için"
+
+[package.metadata.plugin.permissions.users]
+en = "To know what you click"
+es = "Para saber en qué haces clic"
+de = "Um zu wissen, was du anklickst"
+fr = "Pour savoir sur quoi tu cliques"
+it = "Per sapere cosa clicchi"
+pt = "Para saber no que você clica"
+nl = "Om te weten waarop je klikt"
+fi = "Jotta tiedetään, mitä napsautat"
+tr = "Neye tıkladığını bilmek için"
+
+[package.metadata.plugin.permissions.walk]
+en = "To walk or look where you click, if you choose it"
+es = "Para caminar o mirar hacia donde haces clic, si lo eliges"
+de = "Um dorthin zu laufen oder zu schauen, wohin du klickst, wenn du es willst"
+fr = "Pour marcher ou regarder là où tu cliques, si tu le choisis"
+it = "Per camminare o guardare dove clicchi, se lo scegli"
+pt = "Para andar ou olhar para onde você clica, se escolher isso"
+nl = "Om te lopen of te kijken naar waar je klikt, als je dat kiest"
+fi = "Kävelemiseen tai katsomiseen napsauttamaasi suuntaan, jos niin valitset"
+tr = "Seçersen, tıkladığın yere yürümek ya da bakmak için"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+plugins = { git = "https://github.com/michyaraque/rustbbo" }
+
+[workspace]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
