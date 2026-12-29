@@ -10,6 +10,9 @@ use crate::format::Preset;
 use crate::script::Hand;
 
 pub const INDEX: &str = "presets.bin";
+/// The list begins with this and its version. Raise it with each change of `Library` or `Entry`, and read the ones of before too.
+const MARK: &[u8] = b"presets";
+const VERSION: u8 = 1;
 /// The presets share a file until it has these bytes. Taking them from the client is work for each byte, and it has an end.
 const LARGEST_FILE: usize = 30_000;
 /// The client keeps 200 files, so with this many the next ones are larger.
@@ -49,6 +52,9 @@ pub struct Library {
     /// The files with presets that were left for it, each with its title. They are only read when they are chosen.
     #[serde(skip)]
     pub left: Vec<(String, String)>,
+    /// Whether there is a list that cannot be read. It is put aside before a new one takes its place.
+    #[serde(skip)]
+    pub is_unread: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -140,9 +146,12 @@ impl Shelved {
     }
 }
 
-fn read_file(name: &str) -> Vec<(u32, Vec<u8>)> {
+/// Nothing when it is broken: to write it again would lose the presets that were not read.
+fn read_file(name: &str) -> Option<Vec<(u32, Vec<u8>)>> {
     let bytes = files::read(name).unwrap_or_default();
-    parts(&bytes).map(|(number, own)| (number, own.to_vec())).collect()
+    let presets: Vec<_> = parts(&bytes).map(|(number, own)| (number, own.to_vec())).collect();
+    let length: usize = presets.iter().map(|(_, own)| 8 + own.len()).sum();
+    (length == bytes.len()).then_some(presets)
 }
 
 fn write_file(name: &str, presets: &[(u32, Vec<u8>)]) -> bool {
@@ -160,20 +169,50 @@ fn write_file(name: &str, presets: &[(u32, Vec<u8>)]) -> bool {
 }
 
 fn remove(file: u32, number: u32) {
-    let mut presets = read_file(&file_named(file));
+    let Some(mut presets) = read_file(&file_named(file)) else { return };
     presets.retain(|(other, _)| *other != number);
     write_file(&file_named(file), &presets);
 }
 
+fn read_list(bytes: &[u8]) -> Option<Library> {
+    let list = match bytes.strip_prefix(MARK) {
+        Some([VERSION, list @ ..]) => list,
+        Some(_) => return None,
+        // The first builds wrote no version.
+        None => bytes,
+    };
+    postcard::take_from_bytes(list).ok().filter(|(_, rest)| rest.is_empty()).map(|(library, _)| library)
+}
+
+/// Keeps a list that cannot be read under another name. It says whether there was room.
+fn put_aside() -> bool {
+    let (Some(list), names) = (files::read(INDEX), Storage.names()) else { return false };
+    let mut free = (1..).map(|number| format!("presets-unread-{number}.bin")).filter(|name| !names.contains(name));
+    free.next().is_some_and(|name| files::write(&name, &list))
+}
+
 impl Library {
     pub fn open() -> Self {
-        let bytes = files::read(INDEX).unwrap_or_default();
-        postcard::from_bytes(&bytes).unwrap_or_default()
+        if !Storage.names().iter().any(|name| name == INDEX) {
+            return Self::default();
+        }
+        let list = files::read(INDEX).and_then(|bytes| read_list(&bytes));
+        list.unwrap_or_else(|| Self { is_unread: true, ..Self::default() })
+    }
+
+    /// Puts the list that cannot be read aside, the first time that something changes.
+    fn can_change(&mut self) -> bool {
+        self.is_unread = self.is_unread && !put_aside();
+        !self.is_unread
     }
 
     fn keep(&mut self) -> bool {
         self.entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
-        postcard::to_allocvec(self).is_ok_and(|bytes| files::write(INDEX, &bytes))
+        if !self.can_change() {
+            return false;
+        }
+        let list = [MARK, &[VERSION]].concat();
+        postcard::to_extend(self, list).is_ok_and(|bytes| files::write(INDEX, &bytes))
     }
 
     fn free_number(&self) -> u32 {
@@ -181,12 +220,17 @@ impl Library {
         (0..).find(|number| !taken.contains(number)).unwrap_or_default()
     }
 
-    /// The first file with room for so many bytes more.
+    /// The first file with room for so many bytes more. The ones that the list does not know have presets of another list.
     fn free_file(&self, packed: usize) -> u32 {
+        let kept: BTreeSet<String> = Storage.names().into_iter().collect();
         let mut taken: BTreeMap<u32, usize> = BTreeMap::new();
         self.entries.iter().for_each(|entry| *taken.entry(entry.file).or_default() += entry.packed);
         let largest = if taken.len() < MANY_FILES { LARGEST_FILE } else { LARGEST_OF_MANY };
-        (0..).find(|file| taken.get(file).is_none_or(|bytes| bytes + packed <= largest)).unwrap_or_default()
+        let has_room = |file: &u32| match taken.get(file) {
+            Some(bytes) => bytes + packed <= largest && read_file(&file_named(*file)).is_some(),
+            None => !kept.contains(&file_named(*file)),
+        };
+        (0..).find(has_room).unwrap_or_default()
     }
 
     pub fn entry(&self, name: &str) -> Option<&Entry> {
@@ -232,10 +276,13 @@ impl Library {
 
     /// Whether there was room for it.
     pub fn write(&mut self, name: &str, preset: &Preset, packed: Vec<u8>, bytes: u64) -> bool {
+        if !self.can_change() {
+            return false;
+        }
         let before = self.entry(name).map(|entry| (entry.number, entry.file));
         let number = before.map_or_else(|| self.free_number(), |(number, _)| number);
         let (file, size) = (self.free_file(packed.len()), packed.len());
-        let mut presets = read_file(&file_named(file));
+        let mut presets = read_file(&file_named(file)).unwrap_or_default();
         presets.retain(|(other, _)| *other != number);
         presets.push((number, packed));
         if !write_file(&file_named(file), &presets) {
@@ -247,7 +294,7 @@ impl Library {
         self.entries.push(Entry { name: name.to_owned(), number, file, packed: size, furni, wired, width, length, bytes });
         self.add_folder(split(name).0);
         let is_kept = self.keep();
-        if let Some((_, old)) = before.filter(|(_, old)| *old != file) {
+        if let Some((_, old)) = before.filter(|(_, old)| is_kept && *old != file) {
             remove(old, number);
         }
         is_kept
@@ -285,8 +332,9 @@ impl Library {
     pub fn delete(&mut self, name: &str) {
         let Some((number, file)) = self.entry(name).map(|entry| (entry.number, entry.file)) else { return };
         self.entries.retain(|entry| entry.number != number);
-        self.keep();
-        remove(file, number);
+        if self.keep() {
+            remove(file, number);
+        }
     }
 
     /// Only an empty one: its presets are never deleted with it.
@@ -388,6 +436,57 @@ pub mod tests {
         assert_eq!(read(&library, "Games/59"), Some(preset("chair", 60)));
     }
 
+    /// Every file with its bytes, but the list.
+    fn kept() -> BTreeMap<String, Vec<u8>> {
+        let names = Storage.names().into_iter().filter(|name| name != INDEX);
+        names.map(|name| (name.clone(), Storage.read_bytes(&name).unwrap())).collect()
+    }
+
+    #[test]
+    fn no_preset_is_lost_with_a_list_that_cannot_be_read() {
+        let _client = Client::with(Presets::default());
+        let mut library = Library::open();
+        assert!(put(&mut library, "One", &preset("chair", 1)) && put(&mut library, "Two", &preset("lamp", 2)));
+        let (list, before) = (Storage.read_bytes(INDEX).unwrap(), kept());
+        let newer = [&list[..7], &[list[7] + 1], &list[8..], b"more"].concat();
+        for broken in [newer, list[..list.len() - 1].to_vec(), b"hello".to_vec(), Vec::new()] {
+            Storage.write_bytes(INDEX, &broken);
+            let mut library = Library::open();
+            assert!(library.entries.is_empty());
+            assert!(put(&mut library, "New", &preset("sofa", 3)) && put(&mut library, "Other", &preset("sofa", 4)));
+            library.delete("Other");
+            let after = kept();
+            assert!(before.iter().all(|(name, bytes)| after.get(name) == Some(bytes)), "what was there is the same");
+            assert!(after.values().any(|bytes| *bytes == broken), "the old list is kept too");
+            assert_eq!(read(&Library::open(), "New"), Some(preset("sofa", 3)));
+        }
+        Storage.write_bytes(INDEX, &list);
+        assert_eq!(read(&Library::open(), "Two"), Some(preset("lamp", 2)));
+    }
+
+    #[test]
+    fn a_file_that_is_broken_is_left_as_it_is() {
+        let _client = Client::with(Presets::default());
+        let mut library = Library::open();
+        assert!(put(&mut library, "One", &preset("chair", 1)) && put(&mut library, "Two", &preset("lamp", 2)));
+        let bytes = Storage.read_bytes(file_named(0)).unwrap();
+        Storage.write_bytes(file_named(0), &bytes[..bytes.len() - 1]);
+        let before = kept();
+        assert!(put(&mut library, "New", &preset("sofa", 3)));
+        library.delete("One");
+        assert_eq!(kept().get(&file_named(0)), before.get(&file_named(0)));
+        assert_eq!(read(&library, "New"), Some(preset("sofa", 3)));
+    }
+
+    #[test]
+    fn the_list_of_the_first_builds_is_read() {
+        let _client = Client::with(Presets::default());
+        let mut library = Library::open();
+        assert!(put(&mut library, "Games/One", &preset("chair", 1)));
+        Storage.write_bytes(INDEX, &postcard::to_allocvec(&library).unwrap());
+        assert_eq!(Library::open(), library);
+    }
+
     #[test]
     fn a_file_never_has_too_much() {
         let _client = Client::with(Presets::default());
@@ -401,7 +500,7 @@ pub mod tests {
         assert!(large(&mut library, "One", 20_000));
         assert_eq!(files(&library), [Some(2), Some(0), Some(1)]);
         assert_eq!(library.packed("One"), Some(vec![7; 20_000]));
-        assert_eq!((library.packed("Two").map(|own| own.len()), read_file("presets-0.bin").len()), (Some(14_000), 1));
+        assert_eq!((library.packed("Two").map(|own| own.len()), read_file("presets-0.bin").map(|all| all.len())), (Some(14_000), Some(1)));
         assert!(large(&mut library, "Four", 900_000) && large(&mut library, "Four", 10));
         assert_eq!(library.entry("Four").map(|entry| entry.file), Some(0));
         assert_eq!(Storage.names().len(), 4, "the file that was left empty is gone");

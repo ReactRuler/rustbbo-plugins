@@ -66,6 +66,7 @@
   "Go to a room first.": "Mene ensin huoneeseen.",
   "Stopped: you left the room.": "Pysäytetty: poistuit huoneesta.",
   "\"{}\" cannot be read.": "Mallia \"{}\" ei voi lukea.",
+  "The list of your presets cannot be read. Their files stay as they are, and new presets are kept apart.": "Mallien luetteloa ei voi lukea. Niiden tiedostot säilyvät ennallaan, ja uudet mallit tallennetaan erikseen.",
   "Choose a preset first.": "Valitse ensin malli.",
   "You need the rights of the room to build in it.": "Tarvitset huoneen oikeudet rakentaaksesi siihen.",
   "Your inventory is still loading. Try again in a moment.": "Tavaraluettelosi latautuu vielä. Yritä hetken päästä uudelleen.",

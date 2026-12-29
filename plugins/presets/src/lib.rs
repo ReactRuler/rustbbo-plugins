@@ -55,6 +55,7 @@ const LONGEST_TICK: Duration = Duration::from_secs(1);
 const LOOK_AGAIN: Duration = Duration::from_millis(100);
 /// The last wired that were opened can still arrive for a moment.
 const HUSH: Duration = Duration::from_secs(2);
+const UNREAD: &str = "The list of your presets cannot be read. Their files stay as they are, and new presets are kept apart.";
 /// The hotel has its own words for this question.
 const CLUB_QUESTION: &str = "room.confirm.hide_room";
 const CLUB_WORDS: &str = "While somebody else is here, furni of the Builders Club hide the room from others. Place them?";
@@ -202,7 +203,7 @@ impl Events for Presets {
         self.library.left = Storage.names().into_iter().filter_map(titled).collect();
         self.sort();
         let count = self.library.entries.len() + self.library.left.len();
-        self.say(format!("{count} presets"));
+        self.say(if self.library.is_unread { UNREAD.to_owned() } else { format!("{count} presets") });
     }
 
     fn settings_changed(&mut self) {

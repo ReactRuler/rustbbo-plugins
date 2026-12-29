@@ -66,6 +66,7 @@
   "Go to a room first.": "Va d'abord dans un appart.",
   "Stopped: you left the room.": "Arrêté : tu as quitté l'appart.",
   "\"{}\" cannot be read.": "Impossible de lire \"{}\".",
+  "The list of your presets cannot be read. Their files stay as they are, and new presets are kept apart.": "La liste de tes préréglages ne peut pas être lue. Leurs fichiers restent tels quels et les nouveaux préréglages sont gardés à part.",
   "Choose a preset first.": "Choisis d'abord un préréglage.",
   "You need the rights of the room to build in it.": "Il te faut les droits de l'appart pour y construire.",
   "Your inventory is still loading. Try again in a moment.": "Ton inventaire se charge encore. Réessaie dans un instant.",

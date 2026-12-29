@@ -66,6 +66,7 @@
   "Go to a room first.": "Önce bir odaya gir.",
   "Stopped: you left the room.": "Durduruldu: odadan çıktın.",
   "\"{}\" cannot be read.": "\"{}\" okunamıyor.",
+  "The list of your presets cannot be read. Their files stay as they are, and new presets are kept apart.": "Hazır ayarlarının listesi okunamıyor. Dosyaları olduğu gibi kalır ve yeni hazır ayarlar ayrı tutulur.",
   "Choose a preset first.": "Önce bir hazır ayar seç.",
   "You need the rights of the room to build in it.": "Burada kurmak için oda haklarına ihtiyacın var.",
   "Your inventory is still loading. Try again in a moment.": "Envanterin hâlâ yükleniyor. Birazdan yeniden dene.",

@@ -66,6 +66,7 @@
   "Go to a room first.": "Ga eerst naar een kamer.",
   "Stopped: you left the room.": "Gestopt: je hebt de kamer verlaten.",
   "\"{}\" cannot be read.": "\"{}\" kan niet worden gelezen.",
+  "The list of your presets cannot be read. Their files stay as they are, and new presets are kept apart.": "De lijst met je presets kan niet worden gelezen. Hun bestanden blijven zoals ze zijn en nieuwe presets worden apart bewaard.",
   "Choose a preset first.": "Kies eerst een preset.",
   "You need the rights of the room to build in it.": "Je hebt rechten in de kamer nodig om er te bouwen.",
   "Your inventory is still loading. Try again in a moment.": "Je inventaris laadt nog. Probeer het zo opnieuw.",
