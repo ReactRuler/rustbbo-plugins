@@ -1,0 +1,498 @@
+<div class="page">
+  <span id="search_label" class="skin-3 weight-bold label" params="use_parent_graphic_context">Search</span>
+  <ui-border id="search_box" class="skin-3 field" params="use_parent_graphic_context">
+    <input id="words" class="skin-3" max_chars="60" params="input_event_processor use_parent_graphic_context"/>
+  </ui-border>
+  <ui-border id="preset_box" class="skin-15 panel" params="use_parent_graphic_context">
+    <canvas id="presets" params="use_parent_graphic_context"/>
+  </ui-border>
+  <canvas id="heading" params="use_parent_graphic_context"/>
+  <button id="log_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Log</button>
+  <ui-container-button id="settings_button" class="skin-7" params="input_event_processor use_parent_graphic_context">
+    <img name="settings_icon" src="wired_chests_gear_icon" class="skin-3" tags="#icon" params="use_parent_graphic_context" etching_color="0x48000000" fit_size_to_contents="true" stretched_x="false" stretched_y="false"/>
+  </ui-container-button>
+  <span id="folder_label" class="skin-3 small" params="use_parent_graphic_context">Folder</span>
+  <select id="folder_menu" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
+  <ui-border id="folder_box" class="skin-3 field" params="use_parent_graphic_context" hidden>
+    <input id="folder_name" class="skin-3" max_chars="80" params="input_event_processor use_parent_graphic_context"/>
+  </ui-border>
+  <button id="folder_done" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context" hidden>OK</button>
+  <ui-border id="need_box" class="skin-15 panel" params="use_parent_graphic_context">
+    <canvas id="needs" params="use_parent_graphic_context"/>
+  </ui-border>
+  <span id="source_label" class="skin-3 small" params="use_parent_graphic_context">Furni from</span>
+  <select id="source_menu" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
+  <button id="drop_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Choose where the furni drop</button>
+  <button id="free_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Automatic</button>
+  <button id="build_button" class="skin-6 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Build in this room</button>
+  <button id="stop_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Stop</button>
+  <ui-border id="preview_box" class="skin-15 panel" params="use_parent_graphic_context">
+    <canvas id="preview" params="use_parent_graphic_context"/>
+  </ui-border>
+  <ui-border id="log_box" class="skin-15 panel" params="use_parent_graphic_context" hidden>
+    <canvas id="log_lines" params="use_parent_graphic_context"/>
+  </ui-border>
+  <ui-border id="settings_box" class="skin-15 panel" params="use_parent_graphic_context" hidden>
+    <span id="settings_title" class="skin-3 weight-bold label" params="use_parent_graphic_context">Settings</span>
+    <span id="tile_label" class="skin-3 small" params="use_parent_graphic_context">Stacking tile</span>
+    <select id="tile_menu" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
+    <span id="placing_label" class="skin-3 small" params="use_parent_graphic_context">Pause after placing</span>
+    <select id="placing_menu" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
+    <span id="moving_label" class="skin-3 small" params="use_parent_graphic_context">Pause after moving</span>
+    <select id="moving_menu" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
+    <span id="wired_label" class="skin-3 small" params="use_parent_graphic_context">Pause after each wired</span>
+    <select id="wired_menu" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
+    <span id="checks_label" class="skin-3 small" params="use_parent_graphic_context">Check the places again</span>
+    <select id="checks_menu" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
+    <input type="checkbox" id="skip_checkbox" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
+    <span id="skip_label" class="skin-3 small" params="use_parent_graphic_context">Build it even if some furni are missing</span>
+    <input type="checkbox" id="wired_checkbox" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
+    <span id="set_wired_label" class="skin-3 small" params="use_parent_graphic_context">Set up the wired</span>
+    <span id="settings_note" class="skin-3 small wrap" params="use_parent_graphic_context" multiline="true">Shorter pauses build faster, but the hotel may ignore what comes too fast. If furni are missing or out of place, make them longer.</span>
+    <button id="usual_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Normal settings</button>
+  </ui-border>
+  <span id="new_label" class="skin-3 weight-bold label" params="use_parent_graphic_context" overflow_replace="...">Save a new preset</span>
+  <ui-border id="name_box" class="skin-3 field" params="use_parent_graphic_context">
+    <input id="new_name" class="skin-3" max_chars="80" params="input_event_processor use_parent_graphic_context"/>
+  </ui-border>
+  <button id="area_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Choose an area</button>
+  <button id="room_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">The whole room</button>
+  <canvas id="status" params="use_parent_graphic_context"/>
+</div>
+
+<style>
+.page {
+  width: 1000px;
+  height: 512px;
+}
+
+.label {
+  height: 18px;
+  font-size: 13px;
+  color: #397a91;
+}
+
+.small {
+  height: 17px;
+  font-size: 12px;
+  color: #5a5a5a;
+}
+
+.field {
+  height: 26px;
+  --color: #ffffff00;
+}
+
+.panel {
+  --color: #f0f0f000;
+}
+
+#search_label {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  width: 56px;
+}
+
+#search_box {
+  position: absolute;
+  left: 72px;
+  top: 10px;
+  width: 238px;
+}
+
+#words {
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  width: 222px;
+  height: 18px;
+  font-size: 12px;
+  color: #000000;
+}
+
+#preset_box {
+  position: absolute;
+  left: 10px;
+  top: 44px;
+  width: 300px;
+  height: 434px;
+}
+
+#presets {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 290px;
+  height: 422px;
+}
+
+#heading {
+  position: absolute;
+  left: 324px;
+  top: 10px;
+  width: 252px;
+  height: 34px;
+}
+
+#folder_label {
+  position: absolute;
+  left: 324px;
+  top: 53px;
+  width: 70px;
+}
+
+#folder_menu {
+  position: absolute;
+  left: 398px;
+  top: 49px;
+  width: 270px;
+  height: 24px;
+}
+
+#folder_box {
+  position: absolute;
+  left: 398px;
+  top: 48px;
+  width: 218px;
+}
+
+#folder_done {
+  position: absolute;
+  left: 622px;
+  top: 48px;
+  width: 46px;
+  height: 26px;
+  min-width: 46px;
+  max-width: 46px;
+}
+
+#folder_name {
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  width: 202px;
+  height: 18px;
+  font-size: 12px;
+  color: #000000;
+}
+
+#need_box {
+  position: absolute;
+  left: 320px;
+  top: 80px;
+  width: 348px;
+  height: 296px;
+}
+
+#needs {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 338px;
+  height: 284px;
+}
+
+#source_label {
+  position: absolute;
+  left: 324px;
+  top: 387px;
+  width: 70px;
+}
+
+#source_menu {
+  position: absolute;
+  left: 398px;
+  top: 383px;
+  width: 270px;
+  height: 24px;
+}
+
+#drop_button {
+  position: absolute;
+  left: 320px;
+  top: 414px;
+  width: 246px;
+  height: 28px;
+  min-width: 246px;
+  max-width: 246px;
+}
+
+#free_button {
+  position: absolute;
+  left: 574px;
+  top: 414px;
+  width: 94px;
+  height: 28px;
+  min-width: 94px;
+  max-width: 94px;
+}
+
+#build_button {
+  position: absolute;
+  left: 320px;
+  top: 450px;
+  width: 170px;
+  height: 30px;
+  min-width: 170px;
+  max-width: 170px;
+}
+
+#stop_button {
+  position: absolute;
+  left: 498px;
+  top: 450px;
+  width: 170px;
+  height: 30px;
+  min-width: 170px;
+  max-width: 170px;
+}
+
+#preview_box {
+  position: absolute;
+  left: 678px;
+  top: 10px;
+  width: 310px;
+  height: 376px;
+}
+
+#preview {
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  width: 310px;
+  height: 376px;
+}
+
+#log_box {
+  position: absolute;
+  left: 678px;
+  top: 10px;
+  width: 310px;
+  height: 376px;
+}
+
+#log_lines {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 300px;
+  height: 364px;
+}
+
+#settings_box {
+  position: absolute;
+  left: 678px;
+  top: 10px;
+  width: 310px;
+  height: 376px;
+}
+
+#settings_title {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  width: 280px;
+}
+
+#tile_label {
+  position: absolute;
+  left: 12px;
+  top: 42px;
+  width: 142px;
+}
+
+#tile_menu {
+  position: absolute;
+  left: 158px;
+  top: 38px;
+  width: 140px;
+  height: 24px;
+}
+
+#placing_label {
+  position: absolute;
+  left: 12px;
+  top: 74px;
+  width: 142px;
+}
+
+#placing_menu {
+  position: absolute;
+  left: 158px;
+  top: 70px;
+  width: 140px;
+  height: 24px;
+}
+
+#moving_label {
+  position: absolute;
+  left: 12px;
+  top: 106px;
+  width: 142px;
+}
+
+#moving_menu {
+  position: absolute;
+  left: 158px;
+  top: 102px;
+  width: 140px;
+  height: 24px;
+}
+
+#wired_label {
+  position: absolute;
+  left: 12px;
+  top: 138px;
+  width: 142px;
+}
+
+#wired_menu {
+  position: absolute;
+  left: 158px;
+  top: 134px;
+  width: 140px;
+  height: 24px;
+}
+
+#checks_label {
+  position: absolute;
+  left: 12px;
+  top: 170px;
+  width: 142px;
+}
+
+#checks_menu {
+  position: absolute;
+  left: 158px;
+  top: 166px;
+  width: 140px;
+  height: 24px;
+}
+
+#skip_checkbox {
+  position: absolute;
+  left: 12px;
+  top: 206px;
+  width: 18px;
+  height: 18px;
+}
+
+#skip_label {
+  position: absolute;
+  left: 34px;
+  top: 208px;
+  width: 262px;
+}
+
+#wired_checkbox {
+  position: absolute;
+  left: 12px;
+  top: 232px;
+  width: 18px;
+  height: 18px;
+}
+
+#set_wired_label {
+  position: absolute;
+  left: 34px;
+  top: 234px;
+  width: 262px;
+}
+
+#settings_note {
+  position: absolute;
+  left: 12px;
+  top: 260px;
+  width: 286px;
+  height: 68px;
+}
+
+#usual_button {
+  position: absolute;
+  left: 12px;
+  top: 334px;
+  width: 286px;
+  height: 28px;
+  min-width: 286px;
+  max-width: 286px;
+}
+
+#log_button {
+  position: absolute;
+  left: 584px;
+  top: 12px;
+  width: 50px;
+  height: 28px;
+  min-width: 50px;
+  max-width: 50px;
+}
+
+#settings_button {
+  position: absolute;
+  left: 640px;
+  top: 12px;
+  width: 28px;
+  height: 28px;
+}
+
+[name=settings_icon] {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  width: 14px;
+  height: 14px;
+}
+
+#new_label {
+  position: absolute;
+  left: 682px;
+  top: 396px;
+  width: 304px;
+}
+
+#name_box {
+  position: absolute;
+  left: 678px;
+  top: 416px;
+  width: 310px;
+}
+
+#new_name {
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  width: 294px;
+  height: 18px;
+  font-size: 12px;
+  color: #000000;
+}
+
+#area_button {
+  position: absolute;
+  left: 678px;
+  top: 450px;
+  width: 151px;
+  height: 30px;
+  min-width: 151px;
+  max-width: 151px;
+}
+
+#room_button {
+  position: absolute;
+  left: 837px;
+  top: 450px;
+  width: 151px;
+  height: 30px;
+  min-width: 151px;
+  max-width: 151px;
+}
+
+#status {
+  position: absolute;
+  left: 14px;
+  top: 487px;
+  width: 972px;
+  height: 18px;
+}
+</style>
