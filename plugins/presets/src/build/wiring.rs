@@ -1,10 +1,13 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::builder::{Builder, is_stackable};
 use crate::accents::repaired;
+use crate::dialogs;
 use crate::format::{Binding, WiredBox};
+use crate::labels::Label;
 use crate::look::Place;
-use crate::script::{Order, Saved, Weight};
+use crate::script::{Heard, Order, Saved, Weight};
 use crate::wired::{Extra, Named, WiredKind, WiredSettings};
 
 const PATIENCE_MS: f64 = 5_000.0;
@@ -15,6 +18,8 @@ const SLOWEST_MS: f64 = 600.0;
 const MENU_ITEM: &str = "wf_xtra_context_menu_item";
 const ATTEMPTS: usize = 3;
 const MOST_SILENT: usize = 3;
+/// How many identifiers are tried for a scene.
+const MOST_NAMES: usize = 50;
 const NO_VARIABLE: &str = "0";
 /// The variables of the hotel itself begin so, and are the same in every room.
 const FIXED_SIGNS: [char; 2] = ['-', '~'];
@@ -22,9 +27,22 @@ const FIXED_SIGNS: [char; 2] = ['-', '~'];
 const ORDER: [WiredKind; 6] =
     [WiredKind::Condition, WiredKind::Action, WiredKind::Trigger, WiredKind::Addon, WiredKind::Selector, WiredKind::Addon];
 
+/// What is set up apart from the wired.
+enum Aside {
+    Dialog(Vec<u8>),
+    Label(Label),
+}
+
+/// When each kind of wired was last saved, and with nothing the rest.
+type Last = HashMap<Option<WiredKind>, f64>;
+
+/// The scenes of the preset that have another identifier in this room.
+type Scenes = HashMap<String, String>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Answer {
     Saved,
+    Taken,
     Refused,
     Silence,
 }
@@ -130,18 +148,30 @@ impl Builder {
         back
     }
 
-    async fn save(&mut self, kind: WiredKind, settings: &WiredSettings, last: &mut HashMap<WiredKind, f64>) -> Answer {
+    async fn save(&mut self, kind: Option<WiredKind>, order: Order, last: &mut Last) -> Answer {
+        self.save_until(kind, order, last, |heard| heard.saved.take()).await
+    }
+
+    /// The hotel hears each kind of wired at its own pace, and the rest at another.
+    async fn save_until(
+        &mut self,
+        kind: Option<WiredKind>,
+        order: Order,
+        last: &mut Last,
+        answer: impl Fn(&mut Heard) -> Option<Saved>,
+    ) -> Answer {
         for attempt in 1..=ATTEMPTS {
             let pause = f64::from(self.plan.pace.wired) + self.slower_ms;
             let waited = last.get(&kind).map(|saved| self.hand.now() - saved);
             if let Some(waited) = waited.filter(|waited| *waited < pause) {
                 self.hand.sleep(pause - waited).await;
             }
-            self.hand.heard(|heard| heard.saved = None);
-            self.hand.send(Order::SaveWired(kind, settings.clone()));
+            self.hand.heard(&answer);
+            self.hand.send(order.clone());
             last.insert(kind, self.hand.now());
-            match self.hand.hear(SAVE_PATIENCE_MS, |heard| heard.saved.take()).await {
+            match self.hand.hear(SAVE_PATIENCE_MS, &answer).await {
                 Some(Saved::Well) => return Answer::Saved,
+                Some(Saved::Taken) => return Answer::Taken,
                 Some(Saved::Refused(why)) => {
                     self.note(Weight::Trouble, format!("The hotel refuses its settings: {why}"));
                     return Answer::Refused;
@@ -155,9 +185,70 @@ impl Builder {
         Answer::Silence
     }
 
+    /// Two scenes of a room cannot have the same identifier, so a copy of the preset gets another one.
+    async fn save_dialog(&mut self, id: i32, settings: &[u8], last: &mut Last, scenes: &mut Scenes) -> Answer {
+        let answer = self.save(None, Order::SaveDialog { id, settings: settings.to_vec() }, last).await;
+        let Some(name) = dialogs::scene(settings).filter(|_| answer == Answer::Taken) else { return answer };
+        let preset = self.plan.preset.clone();
+        let own: HashSet<String> = preset.dialogs.iter().filter_map(|dialog| dialogs::scene(&dialog.settings)).collect();
+        for other in dialogs::others(&name).filter(|other| !own.contains(other)).take(MOST_NAMES) {
+            let Some(settings) = dialogs::renamed(settings, &other) else { break };
+            let answer = self.save(None, Order::SaveDialog { id, settings }, last).await;
+            if answer == Answer::Taken {
+                continue;
+            }
+            if answer == Answer::Saved {
+                self.note(Weight::Line, format!("The room already has a scene window {name}: this one is {other}"));
+                scenes.insert(name.clone(), other);
+            }
+            return answer;
+        }
+        self.note(Weight::Trouble, format!("The room has too many scene windows {name}"));
+        Answer::Refused
+    }
+
+    /// The hotel says nothing about a label but what it is like now, to everybody in the room.
+    async fn save_label(&mut self, id: i32, label: &Label, last: &mut Last) -> Answer {
+        let now = RefCell::new(None);
+        let answer = |heard: &mut Heard| {
+            *now.borrow_mut() = Some(heard.labels.remove(&id)?);
+            Some(Saved::Well)
+        };
+        let text = Order::SaveLabelText { id, text: label.text.clone() };
+        let written = self.save_until(None, text, last, answer).await;
+        if written != Answer::Saved || now.borrow().as_ref().is_some_and(|now| label.looks_like(now)) {
+            return written;
+        }
+        self.save_until(None, Order::SaveLabelLook { id, label: label.clone() }, last, answer).await
+    }
+
+    /// The windows go before the wired, which can wait for what is answered in them. It gives back how many are not saved.
+    async fn set_up_asides(&mut self, asides: &[(i32, Aside)], all: usize, scenes: &mut Scenes) -> usize {
+        let (mut last, mut unsaved, mut silent) = (HashMap::new(), 0, 0);
+        for (number, (id, aside)) in (1..).zip(asides) {
+            self.hand.say(format!("Setting up the wired: {number} of {all}"));
+            let title = self.title(self.seen(*id).map_or("wired", |furni| &furni.class), *id);
+            self.note(Weight::Line, format!("Wired {number} of {all}, 0 furni chosen: {title}"));
+            let answer = match aside {
+                Aside::Dialog(settings) => self.save_dialog(*id, settings, &mut last, scenes).await,
+                Aside::Label(label) => self.save_label(*id, label, &mut last).await,
+            };
+            if answer == Answer::Saved {
+                self.note(Weight::Detail, "saved");
+            } else {
+                unsaved += 1;
+            }
+            silent = if answer == Answer::Silence { silent + 1 } else { 0 };
+            if silent == MOST_SILENT {
+                return unsaved + asides.len() - number;
+            }
+        }
+        unsaved
+    }
+
     pub async fn set_up_wired(&mut self) {
         let preset = self.plan.preset.clone();
-        if preset.wired.count() == 0 || !self.plan.sets_wired {
+        if preset.count_wired() == 0 || !self.plan.sets_wired {
             return self.note(Weight::Title, "The wired are not set up: there are none, or the settings say so");
         }
         if !self.plan.may_wire {
@@ -174,13 +265,17 @@ impl Builder {
         let of = |kind| if kind == WiredKind::Addon { addons.clone() } else { boxes(kind) };
         let steps: Vec<(WiredKind, i32, &WiredBox)> =
             of(WiredKind::Variable).into_iter().chain(items).chain(ORDER.into_iter().flat_map(of)).collect();
-        self.counts.wired = steps.len() - addons.len();
+        let dialogs = preset.dialogs.iter().map(|dialog| (dialog.furni_id, Aside::Dialog(dialog.settings.clone())));
+        let labels = preset.labels.iter().map(|label| (label.furni_id, Aside::Label(label.label.clone())));
+        let asides: Vec<_> = dialogs.chain(labels).filter_map(|(id, aside)| Some((*self.real.get(&id)?, aside))).collect();
+        self.counts.wired = asides.len() + steps.len() - addons.len();
         self.slower_ms = 0.0;
         self.note(Weight::Title, format!("Setting up {} wired", self.counts.wired));
-        let (all, mut variables) = (steps.len(), Variables::default());
+        let (all, mut variables, mut scenes) = (asides.len() + steps.len(), Variables::default(), Scenes::new());
+        let unsaved_asides = self.set_up_asides(&asides, all, &mut scenes).await;
         let (mut last, mut unsaved, mut silent) = (HashMap::new(), BTreeSet::new(), 0);
         for (index, &(kind, id, wired)) in steps.iter().enumerate() {
-            let number = index + 1;
+            let number = asides.len() + index + 1;
             self.hand.say(format!("Setting up the wired: {number} of {all}"));
             let bindings: Vec<_> = preset.bindings.iter().filter(|binding| binding.wired_id == wired.wired_id).cloned().collect();
             let class = self.seen(id).map_or("wired", |furni| &furni.class);
@@ -194,8 +289,9 @@ impl Builder {
             if !variables.are_known && !is_reference && wired.variable_ids.iter().any(|id| variables.lacks(id)) {
                 self.learn_variables(&mut variables).await;
             }
-            let settings = self.settings(kind, wired, id, &variables);
-            let answer = self.save(kind, &settings, &mut last).await;
+            let mut settings = self.settings(kind, wired, id, &variables);
+            settings.config = dialogs::follow_scenes(self.seen(id).map_or("", |furni| &furni.class), &wired.config, &scenes);
+            let answer = self.save(Some(kind), Order::SaveWired(kind, settings), &mut last).await;
             let lacking = wired.variable_ids.iter().filter(|id| !is_reference && variables.lacks(id));
             let missing: Vec<&str> = lacking.map(|id| preset.variable_name(id)).collect();
             if !missing.is_empty() {
@@ -224,11 +320,11 @@ impl Builder {
                 unsaved.extend(steps.iter().skip(index).map(|(_, id, _)| *id));
                 break;
             }
-            let is_last_variable = kind == WiredKind::Variable && steps.get(number).is_none_or(|(next, ..)| *next != kind);
+            let is_last_variable = kind == WiredKind::Variable && steps.get(index + 1).is_none_or(|(next, ..)| *next != kind);
             if is_last_variable {
                 self.learn_variables(&mut variables).await;
             }
         }
-        self.counts.unsaved = unsaved.len();
+        self.counts.unsaved = unsaved_asides + unsaved.len();
     }
 }

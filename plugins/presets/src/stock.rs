@@ -1,7 +1,6 @@
 //! Which furni a preset needs and where they come from.
 
-use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use plugins::prelude::*;
 
@@ -46,6 +45,11 @@ pub fn is_yours(furni: &OwnedFurni) -> bool {
     !furni.class.on_wall && furni.expires_in.is_none()
 }
 
+/// One of the walls that stays yours.
+pub fn can_be_hung(furni: &OwnedFurni) -> bool {
+    furni.class.on_wall && furni.expires_in.is_none()
+}
+
 /// Your furni of each class.
 pub type Shelf = HashMap<String, VecDeque<i32>>;
 
@@ -72,6 +76,34 @@ pub fn supply(source: Source, is_lent: bool, owned: Option<&mut VecDeque<i32>>) 
     }
 }
 
+/// What of a preset is built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Choice)]
+pub enum Part {
+    #[default]
+    #[label("Floor and walls")]
+    Everything,
+    #[label("Floor, walls by hand")]
+    WallsByHand,
+    #[label("Only the floor")]
+    OnlyFloor,
+    #[label("Only walls, by hand")]
+    OnlyWalls,
+}
+
+impl Part {
+    pub fn has_floor(self) -> bool {
+        self != Self::OnlyWalls
+    }
+
+    pub fn has_walls(self) -> bool {
+        self != Self::OnlyFloor
+    }
+
+    pub fn asks_for_walls(self) -> bool {
+        matches!(self, Self::WallsByHand | Self::OnlyWalls)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Need {
     pub class: String,
@@ -80,12 +112,15 @@ pub struct Need {
     pub missing: usize,
 }
 
+/// How many you have of each class of the floor, and of the walls.
+pub type Owned = HashMap<(String, bool), u32>;
+
 /// What a preset needs of each kind, with what is missing first.
-pub fn needs(model: &Model, kinds: &Kinds, owned: &HashMap<String, u32>, source: Source) -> Vec<Need> {
-    let need = |&(ref class, wanted): &(Rc<str>, usize)| {
-        let kind = kinds.of(class);
-        let owned = owned.get(&**class).map_or(0, |count| *count as usize);
-        let is_lent = source.uses_club() && kind.is_some_and(|kind| kind.is_lent);
+pub fn needs(model: &Model, kinds: &Kinds, owned: &Owned, source: Source, part: Part) -> Vec<Need> {
+    let need = |class: &str, wanted: usize, can_be_lent: bool, is_on_wall: bool| {
+        let kind = if is_on_wall { kinds.on_wall(class) } else { kinds.of(class) };
+        let owned = owned.get(&(class.to_owned(), is_on_wall)).map_or(0, |count| *count as usize);
+        let is_lent = can_be_lent && source.uses_club() && kind.is_some_and(|kind| kind.is_lent);
         let has = if is_lent {
             wanted
         } else if source.needs_inventory() && kind.is_some() {
@@ -93,10 +128,20 @@ pub fn needs(model: &Model, kinds: &Kinds, owned: &HashMap<String, u32>, source:
         } else {
             0
         };
-        let name = kind.map_or(&**class, |kind| &kind.name).to_owned();
-        Need { class: class.to_string(), name, wanted, missing: wanted - has }
+        let name = kind.map_or(class, |kind| &kind.name).to_owned();
+        Need { class: class.to_owned(), name, wanted, missing: wanted - has }
     };
-    let mut needs: Vec<_> = model.classes.iter().map(need).collect();
+    let mut needs = Vec::new();
+    if part.has_floor() {
+        needs.extend(model.classes.iter().map(|(class, wanted)| need(class, *wanted, true, false)));
+    }
+    if part.has_walls() {
+        let mut counts: BTreeMap<(&str, bool), usize> = BTreeMap::new();
+        for hung in &model.walls {
+            *counts.entry((&hung.class_name, hung.text.is_empty())).or_default() += 1;
+        }
+        needs.extend(counts.into_iter().map(|((class, can_be_lent), wanted)| need(class, wanted, can_be_lent, true)));
+    }
     needs.sort_by_cached_key(|need| (need.missing == 0, need.name.to_lowercase()));
     needs
 }
@@ -126,9 +171,9 @@ mod tests {
         let kinds = Kinds::new([kind("lamp", true), kind("chair", false)]);
         let furni = ["lamp", "chair", "chair", "gone"].map(|class| PresetFurni { class_name: class.into(), ..PresetFurni::default() });
         let preset = Preset { furni: furni.to_vec(), ..Preset::default() };
-        let owned = HashMap::from([("chair".to_owned(), 1), ("gone".to_owned(), 9)]);
+        let owned = HashMap::from([(("chair".to_owned(), false), 1), (("gone".to_owned(), false), 9), (("lamp".to_owned(), true), 1)]);
         let told = |source| {
-            let needs = needs(&Model::of(&preset), &kinds, &owned, source);
+            let needs = needs(&Model::of(&preset), &kinds, &owned, source, Part::Everything);
             needs.into_iter().map(|need| (need.name, need.wanted, need.missing)).collect::<Vec<_>>()
         };
         let need = |name: &str, wanted, missing| (name.to_owned(), wanted, missing);

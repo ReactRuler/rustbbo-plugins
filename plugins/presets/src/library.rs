@@ -289,7 +289,7 @@ impl Library {
             return false;
         }
         let (width, length) = preset.size();
-        let (furni, wired) = (preset.furni.len(), preset.wired.count());
+        let (furni, wired) = (preset.furni.len() + preset.walls.len(), preset.count_wired());
         self.entries.retain(|entry| entry.number != number);
         self.entries.push(Entry { name: name.to_owned(), number, file, packed: size, furni, wired, width, length, bytes });
         self.add_folder(split(name).0);

@@ -1,18 +1,26 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::task::Poll;
 
 use super::*;
+use plugins::prelude::FurniId;
+
 use crate::area::Area;
-use crate::capture::{Capture, capture};
+use crate::capture::{Capture, Captured, capture};
+use crate::dialogs;
 use crate::format::tests::{read_now, write_now};
+use crate::labels::{self, Label, Labels};
 use crate::look::{Dress, Kind, Place, RoomFurni, RoomLook};
 use crate::pack::{pack_now, unpack};
-use crate::script::{Added, Job, Note, Order, Saved, Weight, Wish};
+use crate::script::{Added, Arrival, Carry, Clicked, Job, Note, Order, Saved, Weight, Wish};
+use crate::stock::Supply;
+use crate::walls::{Aim, Hook};
 use crate::wired::{Extra, Named, WiredKind, WiredSettings};
+use plugins::packets::Fields;
 
 const STEP_MS: f64 = 50.0;
 const TILE: &str = "tile_stackmagic2";
+const AREA_SELECTOR: &str = "wf_slc_furni_area";
 const CHAIR: &str = "chair";
 const ROLLER: &str = "hc_rllr";
 const TRIGGER: &str = "wf_trg_enter_room";
@@ -21,11 +29,20 @@ const VARIABLE: &str = "wf_var_room";
 const BACKGROUND: &str = "ads_background";
 const CONDITION: &str = "wf_cnd_has_var";
 const PAINTED: &str = "recolorable_block";
+const LAMP: &str = "wall_lamp";
+const MIRROR: &str = "wall_mirror";
+const PHOTO: &str = "photo";
 const VIOLET_POLE: &str = "bc_stick*10";
 const ANY_POLE: &str = "bc_stick_recolorable";
 const VIOLET: [u8; 3] = [131, 90, 177];
 const MENU: &str = "wf_xtra_context_menu_item";
 const CLICK: &str = "wf_trg_click_context_menu";
+const WAITS: &str = "wf_trg_ui_input";
+const SCENE: &str = "wf_ui_cutscene_options";
+const WARNING: &str = "wf_ui_warning";
+const CONTRACT: &str = "wf_contract_payment";
+const LABEL: &str = "wf_label";
+const OLD_CONDITION: &str = "wf_proto_cnd_trggrer_on_frn";
 
 fn kinds() -> Rc<Kinds> {
     let kind = |class: &str, size, is_lent| Kind {
@@ -36,8 +53,12 @@ fn kinds() -> Rc<Kinds> {
         colour: (class == VIOLET_POLE).then_some(VIOLET),
     };
     let lent = [CHAIR, ROLLER, TRIGGER, SNAPSHOT, VARIABLE, CONDITION, PAINTED, MENU, CLICK, VIOLET_POLE, ANY_POLE];
+    let lent = lent.into_iter().chain([WAITS, SCENE, WARNING, CONTRACT, OLD_CONDITION, LABEL]);
     let lent = lent.map(|class| kind(class, (1, 1), true));
-    Rc::new(Kinds::new(lent.into_iter().chain([kind(TILE, (2, 2), false), kind(BACKGROUND, (1, 1), false)])))
+    Rc::new(
+        Kinds::new(lent.chain([kind(TILE, (2, 2), false), kind(BACKGROUND, (1, 1), false), kind(AREA_SELECTOR, (1, 1), true)]))
+            .with_walls([kind(LAMP, (1, 1), true), kind(MIRROR, (1, 1), true), kind(PHOTO, (1, 1), false)]),
+    )
 }
 
 /// A hotel that does what it is asked for a little later, as the real one.
@@ -46,6 +67,12 @@ pub struct Hotel {
     stateful: HashSet<String>,
     pub look: RoomLook,
     boxes: Vec<(WiredKind, WiredSettings)>,
+    /// The windows, with what they have.
+    dialogs: HashMap<i32, Vec<u8>>,
+    /// The classes that show nothing when they are opened.
+    shows_no: Vec<&'static str>,
+    labels: HashMap<i32, Label>,
+    refuses_dialogs: bool,
     stock: Vec<(i32, &'static str)>,
     lent: Vec<(String, Option<[u8; 3]>)>,
     next_id: i32,
@@ -61,9 +88,26 @@ pub struct Hotel {
     /// How many times the stacking tile stays where it was, after this many moves.
     stuck_tile: (usize, usize),
     is_silent: bool,
+    /// How many moves on the walls it forgets.
+    deaf_moves: usize,
+    /// How many times the look of a label was asked for.
+    looks: usize,
     loses_moves_of: Option<i32>,
     dropped: HashSet<(i32, i32)>,
     room_for: usize,
+    /// What the plugin heard of the walls, unless it does not save them.
+    walls: Option<Walls>,
+    /// What hangs in the room: its class, its place, its text and its state.
+    on_wall: BTreeMap<i32, (String, Hook, String, i32)>,
+    /// Yours for the walls, with their text.
+    frames: Vec<(i32, &'static str, &'static str)>,
+    /// Where the player clicks each time, and with nothing gives up.
+    clicks: VecDeque<Option<&'static str>>,
+    /// The tiles of the floor that the player clicks before that.
+    floor_clicks: VecDeque<Aim>,
+    carried: Vec<(String, bool)>,
+    taken_down: Vec<i32>,
+    facings: Facings,
     refusal: &'static str,
     too_fast_ms: f64,
     last_placed: f64,
@@ -99,6 +143,10 @@ impl Hotel {
             stateful,
             look,
             boxes: Vec::new(),
+            dialogs: HashMap::new(),
+            labels: HashMap::new(),
+            shows_no: Vec::new(),
+            refuses_dialogs: false,
             stock: Vec::new(),
             lent: Vec::new(),
             next_id: 500,
@@ -111,9 +159,19 @@ impl Hotel {
             forgets_colours: false,
             stuck_tile: (0, 0),
             is_silent: false,
+            deaf_moves: 0,
+            looks: 0,
             loses_moves_of: None,
             dropped: HashSet::new(),
             room_for: usize::MAX,
+            walls: Some(Walls::default()),
+            on_wall: BTreeMap::new(),
+            frames: Vec::new(),
+            clicks: VecDeque::new(),
+            floor_clicks: VecDeque::new(),
+            carried: Vec::new(),
+            taken_down: Vec::new(),
+            facings: Facings::new(),
             refusal: "room.error.max_furniture",
             too_fast_ms: 0.0,
             last_placed: -1_000.0,
@@ -134,6 +192,14 @@ impl Hotel {
                 let dress = self.look.dress.iter().filter(|(id, _)| ids.contains(id));
                 RoomLook { dress: dress.map(|(id, dress)| (*id, dress.clone())).collect(), ..RoomLook::default() }
             }
+            Wish::ToHang(class) => {
+                RoomLook { owned: self.frames.iter().find(|(_, own, _)| own == class).map(|(item, ..)| *item), ..RoomLook::default() }
+            }
+            Wish::OnWall(ids) => {
+                let seen = self.on_wall.iter().filter(|(id, _)| ids.contains(id));
+                RoomLook { on_wall: seen.map(|(id, (class, _, _, state))| (*id, (class.clone(), *state))).collect(), ..RoomLook::default() }
+            }
+            Wish::Facings(_) => RoomLook { facings: self.facings.clone(), ..RoomLook::default() },
             Wish::Owned(class) => {
                 let owned = self.stock.iter().find(|(_, own)| own == class).map(|(item, _)| *item);
                 RoomLook { owned, ..RoomLook::default() }
@@ -146,6 +212,11 @@ impl Hotel {
         if let Some(kind) = WiredKind::of(class) {
             self.boxes.push((kind, settings(id, kind)));
         }
+    }
+
+    fn has_scene(&self, id: i32, settings: &[u8]) -> bool {
+        let scene = dialogs::scene(settings);
+        scene.is_some() && self.dialogs.iter().any(|(other, settings)| *other != id && dialogs::scene(settings) == scene)
     }
 
     fn wired(&mut self, id: i32) -> &mut (WiredKind, WiredSettings) {
@@ -168,6 +239,44 @@ impl Hotel {
         let (id, z) = (self.next_id, self.top(self.next_id, at));
         self.add(id, class, at, z, self.stateful.contains(class).then_some(0));
         job.heard(|heard| heard.added.push_back(Added { id, class: class.into(), at: (at.x, at.y) }));
+    }
+
+    /// Hangs one of yours, or one of the club.
+    fn hang<T>(&mut self, job: &Job<T>, from: Supply, class: &str, hook: Hook) {
+        let (class, text) = match from {
+            Supply::Owned(item) => {
+                let index = self.frames.iter().position(|(own, ..)| *own == item).unwrap();
+                let (_, class, text) = self.frames.remove(index);
+                (class, text)
+            }
+            Supply::Lent => (class, "0"),
+        };
+        self.next_id += 1;
+        let id = self.next_id;
+        self.on_wall.insert(id, (class.to_owned(), hook, text.to_owned(), 0));
+        let arrival = Arrival { id, class: class.to_owned(), hook, text: text.to_owned(), state: 0, is_yours: true };
+        job.heard(|heard| heard.hung.push_back(arrival));
+    }
+
+    fn click<T>(&mut self, job: &Job<T>, Carry { what, goes, group, .. }: Carry) {
+        self.carried.push((what.class.to_string(), goes.is_some()));
+        assert_eq!(group.is_empty(), goes.is_some());
+        if !group.is_empty()
+            && let Some(aim) = self.floor_clicks.pop_front()
+        {
+            return job.heard(|heard| heard.clicked = Some(Clicked::Around(aim)));
+        }
+        let Some(place) = self.clicks.pop_front().expect("the player is not asked again") else {
+            return job.heard(|heard| heard.clicked = Some(Clicked::GivenUp));
+        };
+        let hook = goes.unwrap_or(Hook::read(place).unwrap());
+        job.heard(|heard| {
+            if what.from == Supply::Lent {
+                heard.offers.insert(what.class.to_string(), 88);
+            }
+            heard.clicked = Some(Clicked::Hung(hook));
+        });
+        self.hang(job, what.from, &what.class, hook);
     }
 
     fn answer<T>(&mut self, now: f64, job: &Job<T>, order: Order) {
@@ -219,6 +328,52 @@ impl Hotel {
             Order::Use(id) => {
                 let state = &mut self.look.furni.get_mut(&id).unwrap().state;
                 *state = state.map(|state| (state + 1) % 3);
+            }
+            Order::HangOwned { item, hook } => self.hang(job, Supply::Owned(item), "", hook),
+            Order::HangLent { offer, hook } => self.hang(job, Supply::Lent, if offer == 77 { LAMP } else { MIRROR }, hook),
+            Order::MoveOnWall { .. } if self.deaf_moves > 0 => self.deaf_moves -= 1,
+            Order::MoveOnWall { id, hook } => {
+                self.on_wall.get_mut(&id).unwrap().1 = hook;
+                job.heard(|heard| heard.moved.insert(id, hook));
+            }
+            Order::UseOnWall(id) => {
+                let state = &mut self.on_wall.get_mut(&id).unwrap().3;
+                *state = (*state + 1) % 3;
+            }
+            Order::TakeDown(id) => {
+                assert!(self.on_wall.remove(&id).is_some());
+                self.taken_down.push(id);
+            }
+            Order::Carry(carry) => self.click(job, carry),
+            Order::LeaveCarried => panic!("the player is still there"),
+            Order::OpenWired(id) | Order::OpenDialog(id) if self.shows_no.contains(&&*self.look.furni[&id].class) => {}
+            Order::OpenDialog(id) => {
+                let settings = self.dialogs[&id].clone();
+                job.heard(|heard| heard.dialogs.insert(id, settings));
+            }
+            Order::SaveDialog { .. } if self.is_silent => {}
+            Order::SaveDialog { .. } if self.refuses_dialogs => {
+                job.heard(|heard| heard.saved = Some(Saved::Refused("There is already one".into())));
+            }
+            Order::SaveDialog { id, settings } if self.has_scene(id, &settings) => {
+                job.heard(|heard| heard.saved = Some(Saved::Taken));
+            }
+            Order::SaveDialog { id, settings } => {
+                assert!(self.saves.is_empty(), "the windows go before the wired");
+                self.dialogs.insert(id, settings);
+                job.heard(|heard| heard.saved = Some(Saved::Well));
+            }
+            Order::SaveLabelText { .. } | Order::SaveLabelLook { .. } if self.is_silent => {}
+            Order::SaveLabelText { id, text } => {
+                let label = Label { text, ..self.labels.get(&id).cloned().unwrap_or_default() };
+                self.labels.insert(id, label.clone());
+                job.heard(|heard| heard.labels.insert(id, label));
+            }
+            Order::SaveLabelLook { id, label } => {
+                self.looks += 1;
+                let label = Label { text: self.labels[&id].text.clone(), ..label };
+                self.labels.insert(id, label.clone());
+                job.heard(|heard| heard.labels.insert(id, label));
             }
             Order::OpenWired(id) => {
                 let (kind, wired) = self.wired(id).clone();
@@ -273,9 +428,19 @@ impl Hotel {
         panic!("the work never ends");
     }
 
-    pub fn capture(&mut self, area: Area) -> Preset {
-        let order = Capture { area, may_read_wired: true };
+    fn capture_all(&mut self, area: Area) -> Result<Captured, String> {
+        let order = Capture { area, may_read_wired: true, labels: heard(&self.labels), walls: self.walls.clone(), only: None };
+        self.run(Job::new(|hand| capture(hand, order)))
+    }
+
+    fn capture_only(&mut self, area: Area, only: &[FurniId]) -> Preset {
+        let (labels, walls) = (heard(&self.labels), self.walls.clone());
+        let order = Capture { area, may_read_wired: true, labels, walls, only: Some(only.iter().copied().collect()) };
         self.run(Job::new(|hand| capture(hand, order))).unwrap().preset
+    }
+
+    pub fn capture(&mut self, area: Area) -> Preset {
+        self.capture_all(area).unwrap().preset
     }
 
     pub fn build(&mut self, preset: &Preset, root: (i32, i32), change: impl FnOnce(&mut Plan)) -> Result<Report, String> {
@@ -297,6 +462,10 @@ impl Hotel {
             tile: None,
             pace: Pace { placing: Some(230), moving: 100, wired: 300 },
             checks: 2,
+            part: Part::Everything,
+            turn: Turn::None,
+            walls: self.walls.clone().unwrap_or_default(),
+            offers: HashMap::from([(LAMP.to_owned(), 77)]),
         };
         change(&mut plan);
         self.run(Job::new(|hand| build(hand, plan)))
@@ -588,6 +757,175 @@ fn a_menu_is_set_up_before_the_wired_that_wait_for_its_click() {
     assert_eq!((report.wired, report.unsaved, report.lacks), (2, 2, ["points".to_owned()].into()));
 }
 
+/// Two windows, a wired, an old one and a contract.
+fn with_dialogs() -> Hotel {
+    let mut hotel = Hotel::new(12, 12, 0);
+    for (id, class) in [(200, SCENE), (201, WARNING), (202, CLICK), (203, OLD_CONDITION), (204, CONTRACT)] {
+        hotel.add(id, class, place(id - 199, 1, 0), 0.0, None);
+    }
+    let [scene, _, warning, ..] = dialogs::tests::all();
+    hotel.dialogs = HashMap::from([(200, scene), (201, warning)]);
+    hotel.wired(203).1.config = "old".into();
+    hotel
+}
+
+const ROW: Area = Area { x: 1, y: 1, width: 5, length: 1 };
+
+#[test]
+fn the_windows_of_the_wired_are_built_with_their_texts() {
+    let mut old = with_dialogs();
+    old.boxes.retain(|(_, wired)| wired.id != 202);
+    old.look.furni.remove(&202);
+    let captured = old.capture_all(ROW).unwrap();
+    assert_eq!((captured.unread, captured.contracts, captured.preset.count_wired()), (0, 1, 3));
+    let packed = pack_now(&captured.preset);
+    let kept = crate::script::tests::finish(|hand| async move { unpack(&hand, &packed).await }).unwrap();
+    assert_eq!(kept, captured.preset);
+    assert_eq!(read_now(&write_now(&kept)).unwrap(), kept);
+
+    let mut hotel = Hotel::new(12, 12, 0);
+    let report = hotel.build(&kept, (2, 2), |_| {}).unwrap();
+    assert_eq!((report.wired, report.unsaved, report.contracts), (3, 0, 1), "{:#?}", hotel.notes);
+    assert!(report.told().contains(&"Contracts to set up by hand: 1.".to_owned()));
+    let built = |class: &str| {
+        let (id, _) = hotel.look.furni.iter().find(|(_, furni)| &*furni.class == class).unwrap();
+        hotel.dialogs[id].clone()
+    };
+    assert_eq!([built(SCENE), built(WARNING)], [old.dialogs[&200].clone(), old.dialogs[&201].clone()]);
+    assert_eq!(hotel.boxes.iter().find(|(kind, _)| *kind == WiredKind::Condition).unwrap().1.config, "old");
+}
+
+#[test]
+fn a_preset_without_windows_is_kept_as_always_and_a_broken_window_is_left_out() {
+    let mut preset = furnished().capture(AREA);
+    let before = pack_now(&preset);
+    let chair = preset.furni.iter().find(|furni| furni.class_name == CHAIR).unwrap().id;
+    preset.dialogs = vec![crate::format::Dialog { furni_id: chair, settings: dialogs::tests::all()[0].clone() }];
+    assert!(pack_now(&preset).starts_with(&before), "the plugins of before read what they know");
+    assert!(read_now(&write_now(&preset)).unwrap().dialogs.is_empty(), "a chair is not a window");
+    let mut preset = with_dialogs().capture(ROW);
+    preset.dialogs[0].settings.pop();
+    assert_eq!(read_now(&write_now(&preset)).unwrap().dialogs.len(), 1);
+}
+
+#[test]
+fn a_window_or_an_old_wired_that_shows_nothing_does_not_stop_the_saving() {
+    let mut hotel = with_dialogs();
+    hotel.shows_no = vec![WARNING, OLD_CONDITION];
+    let captured = hotel.capture_all(ROW).unwrap();
+    assert_eq!((captured.unread, captured.preset.furni.len(), captured.preset.count_wired()), (2, 5, 2));
+    hotel.shows_no.push(CLICK);
+    assert_eq!(hotel.capture_all(ROW), Err("Stopped: the hotel did not show 1 of the 4 wired.".into()));
+}
+
+#[test]
+fn a_window_that_is_refused_is_told_and_not_counted() {
+    let mut preset = with_dialogs().capture(ROW);
+    preset.wired = Default::default();
+    let mut hotel = Hotel::new(12, 12, 0);
+    hotel.refuses_dialogs = true;
+    let report = hotel.build(&preset, (2, 2), |_| {}).unwrap();
+    assert_eq!((report.wired, report.unsaved), (2, 2));
+    assert_eq!(hotel.has_noted("The hotel refuses its settings: There is already one"), 2);
+}
+
+#[test]
+fn a_second_copy_of_a_scene_gets_another_identifier_and_its_trigger_follows() {
+    let mut old = with_dialogs();
+    old.boxes.retain(|(_, wired)| wired.id != 202);
+    old.look.furni.remove(&202);
+    old.add(205, WAITS, place(5, 1, 0), 0.0, None);
+    old.wired(205).1.config = "cutscene.scene.1\twarning.primary".into();
+    let preset = old.capture(ROW);
+    let mut hotel = Hotel::new(12, 12, 0);
+    for (row, name) in [(2, "scene"), (4, "scene_2"), (6, "scene_3")] {
+        hotel.saves.clear();
+        let report = hotel.build(&preset, (2, row), |_| {}).unwrap();
+        assert_eq!(report.unsaved, 0, "{:#?}", hotel.notes);
+        let built = hotel.dialogs.values().filter_map(|settings| dialogs::scene(settings)).filter(|built| built == name);
+        assert_eq!(built.count(), 1);
+        let wanted = format!("cutscene.{name}.1\twarning.primary");
+        assert_eq!(hotel.boxes.iter().filter(|(_, wired)| wired.config == wanted).count(), 1);
+    }
+    assert_eq!(hotel.has_noted("The room already has a scene window scene: this one is scene_3"), 1);
+}
+
+fn heard(labels: &HashMap<i32, Label>) -> Labels {
+    let mut heard = Labels::default();
+    let labels: Vec<_> = labels.iter().map(|(id, label)| (*id, label.clone())).collect();
+    heard.hear_all(Fields::new(labels::tests::told(&labels)));
+    heard
+}
+
+/// Three labels, the last one as it comes from the shop.
+fn with_labels() -> Hotel {
+    let mut hotel = with_dialogs();
+    for (id, x) in [(210, 1), (211, 2), (212, 3)] {
+        hotel.add(id, LABEL, place(x, 2, 0), 0.0, None);
+    }
+    let secret = Label { text: "only text".into(), ..Label::default() };
+    hotel.labels = HashMap::from([(210, labels::tests::label("¡Sí!\rniño 100%", 7)), (211, secret)]);
+    hotel
+}
+
+const ROWS: Area = Area { length: 2, ..ROW };
+
+#[test]
+fn the_labels_are_built_with_their_texts_and_colours() {
+    let mut old = with_labels();
+    old.boxes.retain(|(_, wired)| wired.id != 202);
+    old.look.furni.remove(&202);
+    let captured = old.capture_all(ROWS).unwrap();
+    assert_eq!((captured.untold, captured.preset.labels.len(), captured.preset.count_wired()), (0, 2, 5));
+    let packed = pack_now(&captured.preset);
+    let kept = crate::script::tests::finish(|hand| async move { unpack(&hand, &packed).await }).unwrap();
+    assert_eq!(kept, captured.preset);
+    assert_eq!(read_now(&write_now(&kept)).unwrap(), kept);
+
+    let mut hotel = Hotel::new(12, 12, 0);
+    let report = hotel.build(&kept, (2, 2), |_| {}).unwrap();
+    assert_eq!((report.wired, report.unsaved, hotel.looks), (5, 0, 1), "{:#?}", hotel.notes);
+    let built: HashMap<i32, &Label> = hotel.labels.iter().map(|(id, label)| (hotel.look.furni[id].place.x, label)).collect();
+    assert_eq!(built, HashMap::from([(2, &old.labels[&210]), (3, &old.labels[&211])]));
+}
+
+#[test]
+fn a_preset_with_labels_and_no_windows_is_kept() {
+    let mut preset = with_labels().capture(ROWS);
+    preset.dialogs.clear();
+    let packed = pack_now(&preset);
+    assert_eq!(crate::script::tests::finish(|hand| async move { unpack(&hand, &packed).await }).unwrap(), preset);
+    preset.labels[0].furni_id = preset.furni.iter().find(|furni| furni.class_name != LABEL).unwrap().id;
+    assert_eq!(read_now(&write_now(&preset)).unwrap().labels.len(), 1, "a wired is not a label");
+}
+
+#[test]
+fn the_labels_that_were_not_heard_or_may_not_be_seen_are_told() {
+    let mut hotel = with_labels();
+    hotel.look.furni.retain(|_, furni| &*furni.class == LABEL);
+    let mut capture_with = |may_read_wired, labels| {
+        let order = Capture { area: ROWS, may_read_wired, labels, walls: None, only: None };
+        let captured = hotel.run(Job::new(|hand| capture(hand, order))).unwrap();
+        (captured.untold, captured.skips_wired, captured.preset.labels.len())
+    };
+    assert_eq!(capture_with(true, Labels::default()), (3, false, 0));
+    let hidden = Label { visibility: 1, ..labels::tests::label("hidden", 7) };
+    let labels = HashMap::from([(210, hidden), (211, labels::tests::label("open", 7))]);
+    assert_eq!(capture_with(true, heard(&labels)), (0, false, 2));
+    assert_eq!(capture_with(false, heard(&labels)), (0, true, 1));
+}
+
+#[test]
+fn a_hotel_that_says_nothing_about_the_labels_does_not_stop_the_building() {
+    let mut preset = with_labels().capture(ROWS);
+    preset.dialogs.clear();
+    preset.wired = Default::default();
+    let mut hotel = Hotel::new(12, 12, 0);
+    hotel.is_silent = true;
+    let report = hotel.build(&preset, (2, 2), |_| {}).unwrap();
+    assert_eq!((report.wired, report.unsaved), (2, 2));
+}
+
 #[test]
 fn a_large_inventory_is_asked_for_each_furni() {
     let preset = furnished().capture(AREA);
@@ -674,4 +1012,199 @@ fn builds_a_file() {
     let trouble = hotel.notes.iter().filter(|note| note.weight == Weight::Trouble);
     trouble.take(20).for_each(|note| println!("! {}", note.text));
     println!("saved {} wired, last at {:?} ms", hotel.saves.len(), hotel.saves.last());
+}
+
+/// The room of the furni, with something on its walls.
+fn with_walls(hanging: &[(i32, &str, &str, &str)]) -> Hotel {
+    let mut hotel = furnished();
+    hotel.look.floor = begins_at_1(&hotel.look);
+    let mut walls = Walls::default();
+    walls.enter();
+    for (id, class, place, text) in hanging {
+        walls.hear_one(Fields::new(crate::walls::tests::told((*id, place, text))));
+        hotel.on_wall.insert(*id, ((*class).into(), Hook::read(place).unwrap(), (*text).into(), text.parse().unwrap_or(0)));
+    }
+    hotel.walls = Some(walls);
+    hotel
+}
+
+fn begins_at_1(look: &RoomLook) -> Rc<[Option<i32>]> {
+    let is_wall = |index: usize| index < look.width as usize || index.is_multiple_of(look.width as usize);
+    look.floor.iter().enumerate().map(|(index, tile)| tile.filter(|_| !is_wall(index))).collect()
+}
+
+/// A room whose floor begins at the tile 1, 1, with a wall behind it on both sides.
+fn walled() -> Hotel {
+    let mut hotel = Hotel::new(14, 14, 0);
+    hotel.look.floor = begins_at_1(&hotel.look);
+    hotel.stock = vec![(-70, BACKGROUND)];
+    hotel
+}
+
+fn hanging(hotel: &Hotel) -> Vec<(&str, String, &str, i32)> {
+    let mut all: Vec<_> = hotel.on_wall.values().map(|(class, hook, text, state)| (&**class, hook.written(), &**text, *state)).collect();
+    all.sort();
+    all
+}
+
+const LEFT_LAMP: (i32, &str, &str, &str) = (90, LAMP, ":w=0,2 l=6,58 l", "2");
+const RIGHT_LAMP: (i32, &str, &str, &str) = (91, LAMP, ":w=2,0 l=14,52 r", "0");
+const RIGHT_MIRROR: (i32, &str, &str, &str) = (92, MIRROR, ":w=3,0 l=8,46 r", "0");
+
+#[test]
+fn what_hangs_over_an_area_is_saved_with_it() {
+    let far = (93, LAMP, ":w=8,0 l=14,52 r", "0");
+    let note = (94, "post_it", ":w=1,0 l=14,52 r", "FFFF33 hello");
+    let mut hotel = with_walls(&[LEFT_LAMP, RIGHT_LAMP, RIGHT_MIRROR, far, note]);
+    let captured = hotel.capture_all(AREA).unwrap();
+    let preset = captured.preset;
+    assert_eq!((captured.notes, captured.skips_walls), (1, false));
+    assert_eq!(preset.walls.iter().map(|hung| (&*hung.class_name, hung.state)).collect::<Vec<_>>(), [(LAMP, 2), (LAMP, 0), (MIRROR, 0)]);
+    assert_eq!(read_now(&write_now(&preset)).unwrap(), preset);
+    let packed = pack_now(&preset);
+    assert_eq!(crate::pack::Model::of(&preset).walls, preset.walls);
+    assert_eq!(crate::script::tests::finish(|hand| async move { unpack(&hand, &packed).await }).unwrap(), preset);
+
+    hotel.walls = Some(Walls::default());
+    let unheard = hotel.capture_all(AREA).unwrap();
+    assert!(unheard.skips_walls && unheard.preset.walls.is_empty());
+    hotel.walls = None;
+    let without = hotel.capture_all(AREA).unwrap();
+    assert!(!without.skips_walls && without.preset == Preset { walls: Vec::new(), ..preset });
+}
+
+#[test]
+fn a_wall_alone_is_a_preset_too() {
+    let mut hotel = with_walls(&[(93, LAMP, ":w=8,0 l=14,52 r", "0")]);
+    let preset = hotel.capture(Area { x: 7, y: 1, width: 3, length: 2 });
+    assert_eq!((preset.furni.len(), preset.walls.len()), (0, 1));
+    assert_eq!(read_now(&write_now(&preset)).unwrap(), preset);
+    let mut room = walled();
+    room.clicks = [Some(":w=5,0 l=3,40 r")].into();
+    let report = room.build(&preset, (0, 0), |_| {}).unwrap();
+    assert_eq!((report.told(), room.carried.len()), (vec!["Furni hung on the walls: 1 of 1.".to_owned()], 1), "there is no wall at 0, 0");
+}
+
+#[test]
+fn the_walls_go_with_the_floor() {
+    let preset = with_walls(&[LEFT_LAMP, RIGHT_LAMP, RIGHT_MIRROR]).capture(AREA);
+    let mut hotel = walled();
+    hotel.frames = vec![(-5, MIRROR, "0")];
+    let report = hotel.build(&preset, (1, 1), |_| {}).unwrap();
+    assert_eq!((report.placed, report.hung, report.to_hang), (9, 3, 3));
+    let lamps = [(LAMP, ":w=0,2 l=6,58 l".to_owned(), "0", 2), (LAMP, ":w=2,0 l=14,52 r".to_owned(), "0", 0)];
+    assert_eq!(hanging(&hotel), [&lamps[..], &[(MIRROR, ":w=3,0 l=8,46 r".to_owned(), "0", 0)]].concat());
+    assert!(hotel.carried.is_empty() && hotel.frames.is_empty() && hotel.taken_down.is_empty());
+}
+
+#[test]
+fn the_player_chooses_where_each_wall_goes() {
+    let preset = with_walls(&[LEFT_LAMP, RIGHT_LAMP, RIGHT_MIRROR]).capture(AREA);
+    let mut hotel = walled();
+    hotel.clicks = [None, Some(":w=6,0 l=20,40 r"), Some(":w=1,0 l=1,1 r")].into();
+    let report = hotel.build(&preset, (1, 1), |plan| (plan.part, plan.source) = (Part::OnlyWalls, Source::OnlyClub)).unwrap();
+    assert_eq!(report, Report { hung: 2, to_hang: 3, ..Report::default() });
+    assert_eq!(hotel.carried, [(LAMP.into(), false), (LAMP.into(), false), (MIRROR.into(), true)], "the club gives the mirror by hand");
+    let there = [(LAMP, ":w=6,0 l=20,40 r".to_owned(), "0", 0), (MIRROR, ":w=7,0 l=14,34 r".to_owned(), "0", 0)];
+    assert_eq!(hanging(&hotel), there);
+    assert_eq!(hotel.look.furni.len(), 1, "nothing is on the floor but the stacking tile");
+}
+
+#[test]
+fn a_click_on_the_floor_hangs_all_of_them_there() {
+    let preset = with_walls(&[LEFT_LAMP, RIGHT_LAMP, RIGHT_MIRROR]).capture(AREA);
+    let mut hotel = walled();
+    hotel.floor_clicks = [Aim { tile: (6, 7), ..Aim::default() }].into();
+    hotel.clicks = [Some(":w=1,0 l=1,1 r"); 2].into();
+    let report = hotel.build(&preset, (0, 0), |plan| (plan.part, plan.source) = (Part::OnlyWalls, Source::OnlyClub)).unwrap();
+    assert_eq!(report, Report { hung: 3, to_hang: 3, ..Report::default() });
+    assert_eq!(hotel.carried, [(LAMP.into(), false), (MIRROR.into(), true)], "the club gives the mirror by hand");
+    let places: Vec<_> = hanging(&hotel).into_iter().map(|(_, place, ..)| place).collect();
+    assert_eq!(places, [":w=5,8 l=0,1 l", ":w=6,5 l=8,27 r", ":w=7,5 l=2,21 r"]);
+
+    let mut hotel = walled();
+    hotel.floor_clicks = [Aim { tile: (6, 7), is_turned: true, ..Aim::default() }].into();
+    hotel.clicks = [Some(":w=1,0 l=1,1 r"); 2].into();
+    hotel.build(&preset, (0, 0), |plan| (plan.part, plan.source) = (Part::OnlyWalls, Source::OnlyClub)).unwrap();
+    let turned: Vec<_> = hanging(&hotel).into_iter().map(|(_, place, ..)| place.chars().last()).collect();
+    assert_eq!(turned, [Some('l'), Some('r'), Some('l')], "each one goes to the other side");
+
+    let mut hotel = walled();
+    (hotel.floor_clicks, hotel.clicks) = ([Aim::default()].into(), [None].into());
+    let report = hotel.build(&preset, (0, 0), |plan| (plan.part, plan.source) = (Part::OnlyWalls, Source::OnlyClub));
+    assert_eq!((report.unwrap().hung, hotel.on_wall.len()), (0, 0), "there is no floor there");
+}
+
+#[test]
+fn of_several_that_look_the_same_only_the_right_ones_stay() {
+    let photos = [(90, PHOTO, ":w=1,0 l=6,58 r", "{\"w\":\"b\"}"), (91, PHOTO, ":w=2,0 l=6,58 r", "{\"w\":\"d\"}")];
+    let preset = with_walls(&photos).capture(AREA);
+    let texts = ["{\"w\":\"a\"}", "{\"w\":\"d\"}", "{\"w\":\"c\"}", "{\"w\":\"b\"}", "{\"w\":\"e\"}"];
+    let mut hotel = walled();
+    hotel.frames = (0..).zip(texts).map(|(item, text)| (item, PHOTO, text)).collect();
+    hotel.on_wall.insert(1, (PHOTO.into(), Hook::read(":w=9,0 l=1,1 r").unwrap(), texts[0].into(), 0));
+    let report = hotel.build(&preset, (1, 1), |_| {}).unwrap();
+    assert_eq!((report.hung, hotel.taken_down.len(), hotel.frames.len()), (2, 2, 1), "the last one is not needed");
+    let place = |place: &str, text| (PHOTO, place.to_owned(), text, 0);
+    let there = [place(":w=1,0 l=6,58 r", texts[3]), place(":w=2,0 l=6,58 r", texts[1]), place(":w=9,0 l=1,1 r", texts[0])];
+    assert_eq!(hanging(&hotel), there, "the one that was there before is not touched");
+
+    let mut hotel = walled();
+    hotel.frames = vec![(1, PHOTO, texts[0])];
+    let report = hotel.build(&preset, (1, 1), |_| {}).unwrap();
+    assert_eq!((report.hung, hotel.on_wall.len(), hotel.taken_down.len()), (0, 0, 1));
+}
+
+#[test]
+fn a_move_that_the_hotel_forgets_is_asked_again() {
+    let photos = [(90, PHOTO, ":w=1,0 l=6,58 r", "{\"w\":\"b\"}"), (91, PHOTO, ":w=2,0 l=6,58 r", "{\"w\":\"d\"}")];
+    let preset = with_walls(&photos).capture(AREA);
+    let build = |deaf_moves| {
+        let mut hotel = walled();
+        hotel.deaf_moves = deaf_moves;
+        hotel.frames = vec![(0, PHOTO, photos[1].3), (1, PHOTO, photos[0].3)];
+        let report = hotel.build(&preset, (1, 1), |_| {}).unwrap();
+        (report.hung, hanging(&hotel).into_iter().map(|(_, place, ..)| place).collect::<Vec<_>>())
+    };
+    let there = vec![photos[0].2.to_owned(), photos[1].2.to_owned()];
+    assert_eq!(build(0), (2, there.clone()));
+    assert_eq!(build(3), (2, there));
+    assert_eq!(build(9), (1, vec![photos[0].2.to_owned(); 2]), "it does not say that it is there");
+}
+
+#[test]
+fn a_turned_preset_is_built_turned() {
+    let mut hotel = with_walls(&[LEFT_LAMP, RIGHT_LAMP]);
+    hotel.add(19, AREA_SELECTOR, place(1, 2, 0), 1.0, None);
+    hotel.wired(19).1.options = vec![2, 1, 3, 1];
+    let preset = hotel.capture(AREA);
+    assert_eq!(preset.origin.map(|at| (at.x, at.y)), Some((1, 1)));
+    let mut hotel = walled();
+    hotel.clicks = [Some(":w=0,7 l=6,40 l")].into();
+    hotel.facings = Facings::from([(CHAIR.to_owned(), vec![0, 2, 4, 6]), (ROLLER.to_owned(), vec![0])]);
+    let report = hotel.build(&preset, (3, 1), |plan| plan.turn = Turn::Right).unwrap();
+    assert_eq!((report.placed, report.misplaced, report.stiff, report.lost_areas, report.hung), (10, 0, 0, 0, 2));
+    let mut chairs: Vec<_> = hotel.chairs().iter().map(|chair| (chair.place, chair.state)).collect();
+    chairs.sort_by_key(|(place, _)| place.direction);
+    assert_eq!(chairs, [(place(5, 1, 4), Some(2)), (place(5, 1, 6), Some(1))]);
+    let selector = hotel.boxes.iter().find(|(kind, _)| *kind == WiredKind::Selector).unwrap();
+    assert_eq!(selector.1.options, [5, 2, 1, 3], "the area turns with the preset");
+    let lamps: Vec<_> = hanging(&hotel).into_iter().map(|(_, place, ..)| place).collect();
+    assert_eq!(lamps, [":w=0,7 l=6,40 l", ":w=4,0 l=6,48 r"], "the wall of the other side goes where the player says");
+}
+
+#[test]
+fn only_the_furni_that_are_chosen_are_saved() {
+    let mut hotel = with_walls(&[LEFT_LAMP, RIGHT_LAMP, RIGHT_MIRROR]);
+    let all = hotel.capture(AREA);
+    let (chair, at) = hotel.look.furni.iter().find(|(_, furni)| &*furni.class == CHAIR).map(|(id, furni)| (*id, furni.place)).unwrap();
+    let only = [FurniId { number: chair, on_wall: false }, FurniId { number: RIGHT_LAMP.0, on_wall: true }];
+    let area = Area::around(&[(at.x, at.y)]).unwrap();
+    let preset = hotel.capture_only(area, &only);
+    assert!(all.furni.len() > 1 && all.walls.len() == 3);
+    assert_eq!(
+        preset.furni.iter().map(|furni| (&*furni.class_name, furni.location.x, furni.location.y)).collect::<Vec<_>>(),
+        [(CHAIR, 0, 0)]
+    );
+    assert_eq!(preset.walls.iter().map(|hung| &*hung.class_name).collect::<Vec<_>>(), [LAMP], "also when it is out of the area");
 }

@@ -6,14 +6,19 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::format::{AdsBackground, Binding, Location, Preset, PresetFurni, Recolorable, Spot, WiredBox, Wireds};
+use crate::format::{AdsBackground, Binding, Dialog, Labelled, Location, Preset, PresetFurni, Recolorable, Spot, WiredBox, Wireds};
+use crate::labels::Label;
 use crate::script::Hand;
+use crate::walls::Hung;
 use crate::wired::WiredKind;
 
 /// How many things are read before the client goes on.
 const AT_ONCE: usize = 100;
 /// The heights are kept with four decimals.
 const PARTS: f64 = 10_000.0;
+/// A preset with something on the walls ends with it, with its length and with this, so that it is found without reading the rest.
+const WALLS: &[u8; 8] = b"\xF5walls\xF5\x01";
+const LENGTH: usize = size_of::<u32>();
 
 type PackedFurni<T> = (i32, u32, i32, i32, i32, i32, Option<T>);
 type Lists = (Vec<i32>, Vec<i32>, Vec<i32>, Vec<i32>, Vec<i32>, Vec<String>);
@@ -113,7 +118,43 @@ pub async fn pack(hand: &Hand, preset: &Preset) -> Vec<u8> {
     if is_large {
         hand.rest_after(preset.furni.len() / AT_ONCE / 3).await;
     }
-    postcard::to_allocvec(&packed).unwrap_or_default()
+    let bytes = postcard::to_allocvec(&packed).unwrap_or_default();
+    // They came later, so they go behind: a preset without them is as it always was.
+    let dialogs: Vec<(i32, &[u8])> = preset.dialogs.iter().map(|dialog| (dialog.furni_id, dialog.settings.as_slice())).collect();
+    let labels: Vec<_> = preset.labels.iter().map(|Labelled { furni_id, label }| (furni_id, label)).collect();
+    let bytes = match (dialogs.is_empty(), labels.is_empty()) {
+        (true, true) => bytes,
+        (false, true) => postcard::to_extend(&dialogs, bytes).unwrap_or_default(),
+        (_, false) => postcard::to_extend(&(dialogs, labels), bytes).unwrap_or_default(),
+    };
+    if preset.walls.is_empty() && preset.origin.is_none() {
+        return bytes;
+    }
+    let own = bytes.len();
+    let origin = preset.origin.map(|origin| (origin.x, origin.y));
+    let walls: Vec<_> = preset.walls.iter().map(packed_hung).collect();
+    let mut bytes = postcard::to_extend(&(origin, walls), bytes).unwrap_or_default();
+    bytes.extend(((bytes.len() - own) as u32).to_le_bytes());
+    bytes.extend(WALLS);
+    bytes
+}
+
+type PackedHung<T> = (T, bool, i32, i32, i32, i32, T);
+
+fn packed_hung(hung: &Hung) -> PackedHung<&str> {
+    let Hung { class_name, is_right, along, depth, height, state, text } = hung;
+    (class_name, *is_right, *along, *depth, *height, *state, text)
+}
+
+/// What is not on the walls, and what is there with the tile where the preset was.
+fn parted(bytes: &[u8]) -> Option<(&[u8], Vec<Hung>, Option<Spot>)> {
+    let Some((rest, length)) = bytes.strip_suffix(WALLS).and_then(|rest| rest.split_last_chunk::<LENGTH>()) else {
+        return Some((bytes, Vec::new(), None));
+    };
+    let (rest, walls) = rest.split_at_checked(rest.len().checked_sub(u32::from_le_bytes(*length) as usize)?)?;
+    let (origin, walls): (Option<(i32, i32)>, Vec<PackedHung<String>>) = postcard::from_bytes(walls).ok()?;
+    let hung = |(class_name, is_right, along, depth, height, state, text)| Hung { class_name, is_right, along, depth, height, state, text };
+    Some((rest, walls.into_iter().map(hung).collect(), origin.map(|(x, y)| Spot { x, y })))
 }
 
 #[cfg(test)]
@@ -128,6 +169,7 @@ pub struct Model {
     /// The kinds, with how many furni there are of each one.
     pub classes: Vec<(Rc<str>, usize)>,
     pub furni: Vec<Piece>,
+    pub walls: Vec<Hung>,
 }
 
 /// A furni of a model.
@@ -142,6 +184,7 @@ pub struct Piece {
 
 impl Model {
     pub async fn unpack(hand: &Hand, bytes: &[u8]) -> Option<Self> {
+        let (bytes, walls, _) = parted(bytes)?;
         let mut reader = Reader { hand, rest: bytes };
         let mut classes = reader.all(|class: Cow<'_, str>| Some((Rc::from(&*class), 0))).await?;
         let piece = |(_, class, x, y, z, rotation, state): PackedFurni<Cow<'_, str>>| {
@@ -151,7 +194,7 @@ impl Model {
             Some(Piece { class, at: Location { x, y, z: f64::from(z) / PARTS }, rotation, state })
         };
         let furni = reader.all(piece).await?;
-        Some(Self { classes, furni })
+        Some(Self { classes, furni, walls })
     }
 
     #[cfg(test)]
@@ -193,6 +236,7 @@ impl<'a> Reader<'a> {
 }
 
 pub async fn unpack(hand: &Hand, bytes: &[u8]) -> Option<Preset> {
+    let (bytes, walls, origin) = parted(bytes)?;
     let mut reader = Reader { hand, rest: bytes };
     let classes: Vec<String> = reader.next()?;
     let mut counts: HashMap<u32, usize> = HashMap::new();
@@ -220,5 +264,15 @@ pub async fn unpack(hand: &Hand, bytes: &[u8]) -> Option<Preset> {
     let ads_backgrounds = reader.all(background).await?;
     let recolorables =
         reader.all(|(furni_id, [red, green, blue]): (i32, [String; 3])| Some(Recolorable { furni_id, red, green, blue })).await?;
-    Some(Preset { furni, wired, bindings, ads_backgrounds, recolorables })
+    let dialogs = if reader.rest.is_empty() {
+        Vec::new()
+    } else {
+        reader.all(|(furni_id, settings): (i32, Vec<u8>)| Some(Dialog { furni_id, settings })).await?
+    };
+    let labels = if reader.rest.is_empty() {
+        Vec::new()
+    } else {
+        reader.all(|(furni_id, label): (i32, Label)| Some(Labelled { furni_id, label })).await?
+    };
+    Some(Preset { furni, wired, bindings, ads_backgrounds, recolorables, dialogs, labels, walls, origin })
 }

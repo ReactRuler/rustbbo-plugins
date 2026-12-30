@@ -1,28 +1,59 @@
 <div class="page">
+  <canvas id="picker_wheel" params="use_parent_graphic_context"/>
   <span id="picker_text" class="skin-3 wrap" params="use_parent_graphic_context" multiline="true"/>
+  <button id="turn_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Turn</button>
+  <button id="save_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context" hidden>Save</button>
   <button id="stop_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Stop</button>
 </div>
 
 <style>
 .page {
-  width: 378px;
-  height: 58px;
+  width: 420px;
+  height: 100px;
+}
+
+#picker_wheel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 420px;
+  height: 100px;
 }
 
 #picker_text {
   position: absolute;
   left: 12px;
   top: 10px;
-  width: 256px;
-  height: 36px;
+  width: 298px;
+  height: 80px;
   font-size: 12px;
   color: #000000;
 }
 
+#turn_button {
+  position: absolute;
+  left: 322px;
+  top: 18px;
+  width: 88px;
+  height: 28px;
+  min-width: 88px;
+  max-width: 88px;
+}
+
+#save_button {
+  position: absolute;
+  left: 322px;
+  top: 18px;
+  width: 88px;
+  height: 28px;
+  min-width: 88px;
+  max-width: 88px;
+}
+
 #stop_button {
   position: absolute;
-  left: 278px;
-  top: 12px;
+  left: 322px;
+  top: 54px;
   width: 88px;
   height: 28px;
   min-width: 88px;

@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use super::stacking::{self, StackTile, Yard};
 use super::{Pace, Plan, Report};
+use crate::dialogs::is_contract;
 use crate::format::PresetFurni;
 use crate::look::{Kind, Place, RoomFurni, RoomLook, turned};
 use crate::script::{Hand, Order, Weight};
@@ -148,9 +149,8 @@ impl Builder {
             Some(placing) => format!("Pauses: placing {placing} ms, moving {moving} ms, wired {wired} ms. Checks: {checks}"),
             None => format!("Pauses: placing automatic, moving {moving} ms, wired {wired} ms. Checks: {checks}"),
         });
-        hand.leave_with(tiles.iter().map(|tile| Order::Move { id: tile.id, place: tile.home }).collect());
         let counts = Report { wanted: plan.preset.furni.len(), ..Report::default() };
-        Ok(Self {
+        let builder = Self {
             hand,
             plan,
             look,
@@ -166,11 +166,20 @@ impl Builder {
             swaps: HashMap::new(),
             colours: HashMap::new(),
             is_checking: false,
-        })
+        };
+        builder.promise_to_return_tiles();
+        Ok(builder)
+    }
+
+    /// The stacking tiles go home although it is stopped.
+    pub fn promise_to_return_tiles(&self) {
+        self.hand.leave_with(self.tiles.iter().map(|tile| Order::Move { id: tile.id, place: tile.home }).collect());
     }
 
     pub fn report(&self) -> Report {
-        Report { placed: self.real.len(), ..self.counts.clone() }
+        let is_placed = |furni: &&PresetFurni| is_contract(&furni.class_name) && self.real.contains_key(&furni.id);
+        let contracts = self.plan.preset.furni.iter().filter(is_placed).count();
+        Report { placed: self.real.len(), contracts, ..self.counts.clone() }
     }
 
     pub fn note(&self, weight: Weight, text: impl Into<String>) {

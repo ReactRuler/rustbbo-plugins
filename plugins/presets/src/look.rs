@@ -6,7 +6,8 @@ use std::rc::Rc;
 use plugins::prelude::*;
 
 use crate::script::{Hand, Wish};
-use crate::stock::is_yours;
+use crate::stock::{can_be_hung, is_yours};
+use crate::turning::Facings;
 
 const LEARNED_AT_ONCE: usize = 4;
 const CLUB_BLOCK: &str = "bc_";
@@ -51,27 +52,55 @@ impl Kind {
 
 /// The kinds of furni that are already known, by their class.
 #[derive(Debug, Default, Clone)]
-pub struct Kinds(HashMap<Rc<str>, Option<Kind>>);
+pub struct Kinds {
+    floor: HashMap<Rc<str>, Option<Kind>>,
+    walls: HashMap<Rc<str>, Option<Kind>>,
+}
+
+fn kind_of(class: &str, is_on_wall: bool) -> Option<Kind> {
+    let found = Furniture.class_named(class).filter(|found| found.code == class && found.on_wall == is_on_wall);
+    found.as_ref().map(Kind::of)
+}
 
 impl Kinds {
     #[cfg(test)]
     pub fn new(kinds: impl IntoIterator<Item = Kind>) -> Self {
-        Self(kinds.into_iter().map(|kind| (kind.class.clone(), Some(kind))).collect())
+        Self { floor: kinds.into_iter().map(|kind| (kind.class.clone(), Some(kind))).collect(), walls: HashMap::new() }
+    }
+
+    #[cfg(test)]
+    pub fn with_walls(mut self, kinds: impl IntoIterator<Item = Kind>) -> Self {
+        self.walls.extend(kinds.into_iter().map(|kind| (kind.class.clone(), Some(kind))));
+        self
     }
 
     /// Asks the client only the first time for each one.
     pub fn learn<'a>(&mut self, classes: impl IntoIterator<Item = &'a str>) {
         for class in classes {
-            if !self.0.contains_key(class) {
-                let found = Furniture.class_named(class).filter(|found| found.code == class && !found.on_wall);
-                self.0.insert(class.into(), found.as_ref().map(Kind::of));
+            if !self.floor.contains_key(class) {
+                self.floor.insert(class.into(), kind_of(class, false));
             }
         }
     }
 
+    /// Those that hang on the walls, a few at a time too.
+    pub async fn learn_walls(&mut self, hand: &Hand, classes: impl IntoIterator<Item = &str>) {
+        let unknown: BTreeSet<&str> = classes.into_iter().filter(|class| !self.walls.contains_key(*class)).collect();
+        for (index, class) in unknown.into_iter().enumerate() {
+            if index % LEARNED_AT_ONCE == LEARNED_AT_ONCE - 1 {
+                hand.rest().await;
+            }
+            self.walls.insert(class.into(), kind_of(class, true));
+        }
+    }
+
+    pub fn on_wall(&self, class: &str) -> Option<&Kind> {
+        self.walls.get(class)?.as_ref()
+    }
+
     /// The same for many, a few at a time: the client takes long to find each one.
     pub async fn learn_all(&mut self, hand: &Hand, classes: impl IntoIterator<Item = &str>) {
-        let unknown: BTreeSet<&str> = classes.into_iter().filter(|class| !self.0.contains_key(*class)).collect();
+        let unknown: BTreeSet<&str> = classes.into_iter().filter(|class| !self.floor.contains_key(*class)).collect();
         for (index, class) in unknown.into_iter().enumerate() {
             if index % LEARNED_AT_ONCE == LEARNED_AT_ONCE - 1 {
                 hand.rest().await;
@@ -80,8 +109,13 @@ impl Kinds {
         }
     }
 
+    /// Those that the client said with the furni of the room.
+    pub fn add(&mut self, kinds: HashMap<Rc<str>, Kind>) {
+        self.floor.extend(kinds.into_iter().map(|(class, kind)| (class, Some(kind))));
+    }
+
     pub fn of(&self, class: &str) -> Option<&Kind> {
-        self.0.get(class)?.as_ref()
+        self.floor.get(class)?.as_ref()
     }
 
     pub fn size(&self, class: &str) -> (i32, i32) {
@@ -150,6 +184,10 @@ pub struct RoomLook {
     pub people: Vec<(i32, i32)>,
     pub dress: HashMap<i32, Dress>,
     pub owned: Option<i32>,
+    pub on_wall: HashMap<i32, (String, i32)>,
+    pub facings: Facings,
+    /// The kinds of the furni of the floor.
+    pub kinds: HashMap<Rc<str>, Kind>,
 }
 
 impl RoomLook {
@@ -168,6 +206,29 @@ impl RoomLook {
     pub fn lowest(&self, (x, y): (i32, i32), (width, length): (i32, i32)) -> Option<i32> {
         let tiles = (x..x + width).flat_map(|x| (y..y + length).map(move |y| (x, y)));
         tiles.filter_map(|(x, y)| self.height(x, y)).min()
+    }
+
+    /// The tile of the floor in the middle of all of them.
+    pub fn middle(&self) -> (i32, i32) {
+        let tiles: Vec<usize> = (0..self.floor.len()).filter(|index| self.floor[*index].is_some()).collect();
+        let index = tiles.get(tiles.len() / 2).copied().unwrap_or_default() as i32;
+        (index % self.width.max(1), index / self.width.max(1))
+    }
+
+    /// The one that is best seen with these furni: with the fewest of them there and in front, and near the middle.
+    pub fn clearest(&self, furni: &HashSet<(i32, i32)>, reach: i32) -> (i32, i32) {
+        let middle = self.middle();
+        let hiding =
+            |(x, y): (i32, i32)| (x - 1..x + 3).flat_map(|x| (y - 1..y + 3).map(move |y| (x, y))).filter(|at| furni.contains(at)).count();
+        let around = |middle: i32| middle - reach..=middle + reach;
+        let tiles = around(middle.0).flat_map(|x| around(middle.1).map(move |y| (x, y)));
+        let floor = tiles.filter(|(x, y)| self.height(*x, *y).is_some());
+        let away = |(x, y): (i32, i32)| (x - middle.0).pow(2) + (y - middle.1).pow(2);
+        floor.min_by_key(|tile| (hiding(*tile), away(*tile))).unwrap_or(middle)
+    }
+
+    pub fn highest_floor(&self) -> i32 {
+        self.floor.iter().copied().flatten().max().unwrap_or_default()
     }
 
     /// The tiles where there is a furni or somebody.
@@ -189,6 +250,8 @@ pub struct Eyes {
     names: HashMap<String, Rc<str>>,
     /// Whether a kind of furni has several states.
     changes: HashMap<Rc<str>, bool>,
+    /// The client says the kind with each furni: to look for it by its name takes long.
+    kinds: HashMap<Rc<str>, Kind>,
 }
 
 impl Eyes {
@@ -222,6 +285,8 @@ impl Eyes {
                 floor[(tile.y * info.width + tile.x) as usize] = Some(height.round() as i32);
             }
         }
+        // What the Builders Club lends is not the same in each room.
+        self.kinds.clear();
         let look = RoomLook { width: info.width, length: info.length, floor: floor.into(), ..RoomLook::default() };
         self.room = Some((info.id, look.clone()));
         look
@@ -238,11 +303,34 @@ impl Eyes {
             }
             Wish::Around(tile, reach) => {
                 let near = Furniture.near(Tile::from(*tile), *reach);
-                RoomLook { furni: near.iter().filter_map(|furni| self.furni(furni)).collect(), ..RoomLook::default() }
+                let found: Vec<(&Furni, (i32, RoomFurni))> = near.iter().filter_map(|furni| Some((furni, self.furni(furni)?))).collect();
+                let mut kinds = HashMap::new();
+                for (furni, (_, seen)) in &found {
+                    if !kinds.contains_key(&seen.class) {
+                        let kind = self.kinds.entry(seen.class.clone()).or_insert_with(|| Kind::of(&furni.class));
+                        kinds.insert(seen.class.clone(), kind.clone());
+                    }
+                }
+                RoomLook { furni: found.into_iter().map(|(_, one)| one).collect(), kinds, ..RoomLook::default() }
             }
             Wish::Owned(class) => {
                 let found = Inventory.find(class).filter(|furni| furni.class.code == *class && is_yours(furni));
                 RoomLook { owned: found.map(|furni| furni.id), ..RoomLook::default() }
+            }
+            Wish::ToHang(class) => {
+                let found = Inventory.find(class).filter(|furni| furni.class.code == *class && can_be_hung(furni));
+                RoomLook { owned: found.map(|furni| furni.id), ..RoomLook::default() }
+            }
+            Wish::OnWall(ids) => {
+                let found = ids.iter().filter_map(|id| Furniture.with_id(FurniId { number: *id, on_wall: true }));
+                RoomLook { on_wall: found.map(|furni| (furni.id.number, (furni.class.code, furni.state))).collect(), ..RoomLook::default() }
+            }
+            Wish::Facings(classes) => {
+                let facings = classes.iter().filter_map(|class| {
+                    let directions = Furniture.shape(class)?.directions;
+                    Some((class.clone(), directions.into_iter().map(|direction| direction as i32).collect()))
+                });
+                RoomLook { facings: facings.collect(), ..RoomLook::default() }
             }
             Wish::Furni(ids) => {
                 let found = ids.iter().filter_map(|id| Furniture.with_id((*id).into()));

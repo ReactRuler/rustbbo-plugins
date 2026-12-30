@@ -30,7 +30,7 @@ const LOG_AGAIN: Duration = Duration::from_secs(1);
 const MOST_LOGGED: usize = 500;
 
 const PRESETS: Shape = Shape { width: 290, height: 422, row: 22, count: 0 };
-const NEEDS: Shape = Shape { width: 338, height: 284, row: 30, count: 0 };
+const NEEDS: Shape = Shape { width: 338, height: 254, row: 30, count: 0 };
 const LOG: Shape = Shape { width: 300, height: 364, row: 16, count: 0 };
 const PREVIEW: (i32, i32) = (310, 376);
 const STATUS: i32 = 970;
@@ -48,6 +48,9 @@ pub struct Page;
 #[view("picker.html")]
 pub struct Picker;
 
+#[view("carrier.html")]
+pub struct Carrier;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Side {
     #[default]
@@ -62,6 +65,15 @@ impl Side {
     }
 }
 
+/// What of the room is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum What {
+    Area,
+    /// The furni that the player clicks.
+    Furni,
+    Room,
+}
+
 /// What the player did in the window, to do it when the window is drawn.
 enum Touch {
     Row(usize),
@@ -74,7 +86,7 @@ enum Touch {
     Usual,
     Build,
     Stop,
-    Save { is_whole: bool },
+    Save(What),
 }
 
 #[derive(Default)]
@@ -242,7 +254,10 @@ impl Presets {
         let name = self.chosen.as_ref().map(|chosen| chosen.name.clone()).or_else(|| self.opening.clone());
         let entry = name.as_deref().and_then(|name| self.library.entry(name));
         let facts = entry.map(|Entry { furni, wired, width, length, .. }| {
-            Hotel.translate(format!("{furni} furni, {wired} wired, {width} x {length} tiles"))
+            Hotel.translate(match (width, length) {
+                (0, _) | (_, 0) => format!("{furni} furni on the walls"),
+                _ => format!("{furni} furni, {wired} wired, {width} x {length} tiles"),
+            })
         });
         let is_over = self.lists.is_over_heading;
         let drawn = canvas.draw(|draw| match &name {
@@ -344,6 +359,12 @@ impl Presets {
             self.count_again();
         }
         page.source_menu.enable(is_free);
+        if page.part_menu.choice(&mut self.settings.part) {
+            self.count_again();
+        }
+        page.part_menu.enable(is_free);
+        page.turn_menu.choice(&mut self.turn);
+        page.turn_menu.enable(is_free && self.chosen.is_some());
         page.drop_button.text(match drop {
             Some((x, y)) => format!("Furni drop at {x}, {y}"),
             None => "Choose where the furni drop".into(),
@@ -370,10 +391,17 @@ impl Presets {
             None => "Save a new preset".into(),
         });
         let is_free = self.work.is_none();
+        page.walls_checkbox.toggle(&mut self.settings.saves_walls);
+        page.walls_checkbox.enable(is_free);
         page.area_button.enable(is_free);
+        page.furni_button.enable(is_free);
         page.room_button.enable(is_free);
-        let is_whole = page.room_button.clicked();
-        (is_whole || page.area_button.clicked()).then_some(Touch::Save { is_whole })
+        let touches = [
+            (page.area_button.clicked(), What::Area),
+            (page.furni_button.clicked(), What::Furni),
+            (page.room_button.clicked(), What::Room),
+        ];
+        touches.into_iter().find_map(|(is_clicked, what)| is_clicked.then_some(Touch::Save(what)))
     }
 
     pub fn draw(&mut self, ui: &mut Ui) {
@@ -443,7 +471,7 @@ impl Presets {
             Touch::Usual => self.settings.reset(),
             Touch::Build => self.build_chosen(None),
             Touch::Stop => self.stop(),
-            Touch::Save { is_whole } => self.save_room(is_whole),
+            Touch::Save(what) => self.save_room(what),
         }
     }
 }

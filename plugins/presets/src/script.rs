@@ -7,7 +7,10 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
+use crate::labels::Label;
 use crate::look::{Dress, Place, RoomFurni, RoomLook};
+use crate::stock::Supply;
+use crate::walls::{Aim, Hook, Hung};
 use crate::wired::{Named, WiredKind, WiredSettings};
 
 /// A wait that ended late is made up for in the next one, up to this much.
@@ -27,6 +30,10 @@ pub enum Order {
     OpenWired(i32),
     AskVariables,
     SaveWired(WiredKind, WiredSettings),
+    OpenDialog(i32),
+    SaveDialog { id: i32, settings: Vec<u8> },
+    SaveLabelText { id: i32, text: String },
+    SaveLabelLook { id: i32, label: Label },
     PlaceOwned { item: i32, place: Place },
     PlaceLent { class: Rc<str>, place: Place, colour: Option<[u8; 3]> },
     Move { id: i32, place: Place },
@@ -35,6 +42,50 @@ pub enum Order {
     SetState { id: i32, state: i32 },
     Paint { id: i32, colour: [u8; 3] },
     SetBackground { id: i32, values: Vec<(String, String)> },
+    HangOwned { item: i32, hook: Hook },
+    HangLent { offer: i32, hook: Hook },
+    MoveOnWall { id: i32, hook: Hook },
+    UseOnWall(i32),
+    TakeDown(i32),
+    Carry(Carry),
+    LeaveCarried,
+}
+
+/// A furni to hang and where it comes from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Supplied {
+    pub from: Supply,
+    pub class: Rc<str>,
+}
+
+/// A furni that the player hangs with the pointer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Carry {
+    pub what: Supplied,
+    /// Where it goes, wherever the player clicks.
+    pub goes: Option<Hook>,
+    pub help: String,
+    /// Those that go around a tile when the player clicks the floor.
+    pub group: Vec<Hung>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clicked {
+    Hung(Hook),
+    /// Somewhere that is not a wall. Nothing was hung.
+    Around(Aim),
+    GivenUp,
+}
+
+/// A furni that somebody has just hung.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arrival {
+    pub id: i32,
+    pub class: String,
+    pub hook: Hook,
+    pub text: String,
+    pub state: i32,
+    pub is_yours: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +98,8 @@ pub struct Added {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Saved {
     Well,
+    /// Another window of the room has the same identifier.
+    Taken,
     Refused(String),
 }
 
@@ -54,10 +107,21 @@ pub enum Saved {
 #[derive(Default)]
 pub struct Heard {
     pub added: VecDeque<Added>,
+    /// What was hung on the walls.
+    pub hung: VecDeque<Arrival>,
+    /// Where the hotel says that those that were moved on the walls are now.
+    pub moved: HashMap<i32, Hook>,
+    pub clicked: Option<Clicked>,
+    /// The offers of the Builders Club that were seen, by the class of their furni.
+    pub offers: HashMap<String, i32>,
     pub saved: Option<Saved>,
     pub variables: Vec<Named>,
     pub has_all_variables: bool,
     pub wired: HashMap<i32, (WiredKind, WiredSettings)>,
+    /// The settings of the windows, by their furni.
+    pub dialogs: HashMap<i32, Vec<u8>>,
+    /// The labels that changed.
+    pub labels: HashMap<i32, Label>,
     pub refusals: Vec<String>,
     pub is_full: bool,
     /// The hotel wants the furni slower. What it did not place is still in the inventory.
@@ -101,6 +165,12 @@ pub enum Wish {
     Dress(Vec<i32>),
     /// The first furni of this class in the inventory.
     Owned(String),
+    /// The same for one of the walls.
+    ToHang(String),
+    /// The class and the state of these furni of the walls.
+    OnWall(Vec<i32>),
+    /// Where these classes can look.
+    Facings(Vec<String>),
 }
 
 #[derive(Default)]
@@ -189,9 +259,10 @@ impl Hand {
         let mut look = self.see(Wish::Floor).await;
         let (middles, mut seen) = (|side: i32| (REACH..side + REACH).step_by(2 * REACH as usize + 1), 0);
         for (x, y) in middles(look.width).flat_map(|x| middles(look.length).map(move |y| (x, y))) {
-            let furni = self.see(Wish::Around((x, y), REACH)).await.furni;
+            let RoomLook { furni, kinds, .. } = self.see(Wish::Around((x, y), REACH)).await;
             seen += furni.len();
             look.furni.extend(furni);
+            look.kinds.extend(kinds);
             if seen > FURNI_AT_ONCE {
                 seen = 0;
                 self.rest().await;
@@ -210,6 +281,14 @@ impl Hand {
 
     pub async fn first_owned(&self, class: &str) -> Option<i32> {
         self.see(Wish::Owned(class.to_owned())).await.owned
+    }
+
+    pub async fn first_to_hang(&self, class: &str) -> Option<i32> {
+        self.see(Wish::ToHang(class.to_owned())).await.owned
+    }
+
+    pub async fn look_with(&self, wish: Wish) -> RoomLook {
+        self.see(wish).await
     }
 
     pub async fn ask_variables(&self, patience_ms: f64) -> Option<Vec<Named>> {
@@ -247,6 +326,11 @@ impl<T> Job<T> {
 
     pub fn take_orders(&mut self) -> Vec<Order> {
         std::mem::take(&mut self.hand.0.borrow_mut().orders)
+    }
+
+    #[cfg(test)]
+    pub fn leave_with(&self, farewell: Vec<Order>) {
+        self.hand.leave_with(farewell);
     }
 
     pub fn take_farewell(&mut self) -> Vec<Order> {

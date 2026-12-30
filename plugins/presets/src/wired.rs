@@ -17,15 +17,23 @@ impl WiredKind {
     pub const ALL: [Self; 6] = [Self::Trigger, Self::Condition, Self::Action, Self::Addon, Self::Selector, Self::Variable];
 
     pub fn of(class: &str) -> Option<Self> {
-        const PREFIXES: [(&str, WiredKind); 6] = [
+        const PREFIXES: [(&str, WiredKind); 9] = [
             ("wf_trg_", WiredKind::Trigger),
             ("wf_cnd_", WiredKind::Condition),
             ("wf_act_", WiredKind::Action),
             ("wf_xtra_", WiredKind::Addon),
             ("wf_slc_", WiredKind::Selector),
             ("wf_var_", WiredKind::Variable),
+            ("wf_proto_trg_", WiredKind::Trigger),
+            ("wf_proto_cnd_", WiredKind::Condition),
+            ("wf_ltdproto_act_", WiredKind::Action),
         ];
         PREFIXES.iter().find(|(prefix, _)| class.starts_with(prefix)).map(|(_, kind)| *kind)
+    }
+
+    /// Whether it is one of the first wired, which are rare. The hotel may not show their settings.
+    pub fn is_old(class: &str) -> bool {
+        ["wf_proto_", "wf_ltdproto_"].iter().any(|prefix| class.starts_with(prefix))
     }
 
     pub fn shown_by(name: Incoming) -> Option<Self> {

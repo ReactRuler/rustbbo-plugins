@@ -4,6 +4,8 @@ use plugins::prelude::*;
 
 use crate::look::Place;
 use crate::script::Order;
+use crate::stock::Supply;
+use crate::{dialogs, labels, walls};
 
 /// The number the wired have for the state of a furni, the same in every room.
 const STATE: &str = "-110";
@@ -18,6 +20,10 @@ pub fn carry_out(order: Order) {
         Order::OpenWired(id) => Outgoing::Open.send(id),
         Order::AskVariables => Outgoing::WiredGetAllVariablesDiffs.send(NOTHING_KNOWN),
         Order::SaveWired(kind, settings) => settings.save(kind),
+        Order::OpenDialog(id) => Outgoing::WiredUiGetConfiguration.send(id),
+        Order::SaveDialog { id, settings } => dialogs::save(id, &settings),
+        Order::SaveLabelText { id, text } => labels::save_text(id, text),
+        Order::SaveLabelLook { id, label } => labels::save_look(id, &label),
         Order::PlaceOwned { item, place } => Inventory.place_looking(item, tile(place), place.looks_to()),
         Order::PlaceLent { class, place, colour } => {
             let color = colour.map(|[red, green, blue]| Color::rgb(red, green, blue));
@@ -34,5 +40,15 @@ pub fn carry_out(order: Order) {
             let values: Vec<String> = values.into_iter().flat_map(|(key, value)| [key, value]).collect();
             Outgoing::SetObjectData.send((id, values));
         }
+        Order::HangOwned { item, hook } => walls::hang_yours(item, hook),
+        Order::HangLent { offer, hook } => walls::hang_lent(offer, hook),
+        Order::MoveOnWall { id, hook } => walls::move_to(id, hook),
+        Order::UseOnWall(id) => walls::use_it(id),
+        Order::TakeDown(number) => Furniture.pick_up(FurniId { number, on_wall: true }),
+        Order::Carry(carry) => match carry.what.from {
+            Supply::Owned(item) => Inventory.place(item),
+            Supply::Lent => Inventory.place_lent(&carry.what.class),
+        },
+        Order::LeaveCarried => Inventory.stop_placing(),
     }
 }

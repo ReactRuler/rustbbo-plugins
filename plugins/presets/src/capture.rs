@@ -1,11 +1,17 @@
 //! Saving what there is in an area of the room as a preset.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use plugins::prelude::FurniId;
 
 use crate::area::Area;
-use crate::format::{AdsBackground, Binding, Location, Preset, PresetFurni, Recolorable, Spot, WiredBox, Wireds};
+use crate::dialogs::{is_contract, is_dialog};
+use crate::format::{AdsBackground, Binding, Dialog, Labelled, Location, Preset, PresetFurni, Recolorable, Spot, WiredBox, Wireds};
+use crate::labels::{Known, Label, Labels, is_label};
 use crate::look::{Dress, RoomFurni, RoomLook};
-use crate::script::{Hand, Order};
+use crate::script::{Hand, Heard, Order, Wish};
+use crate::turning::is_area;
+use crate::walls::{Corner, Ground, Hook, Hung, Walls, is_note};
 use crate::wired::{Extra, Named, WiredKind, WiredSettings};
 
 const BETWEEN_WIRED_MS: f64 = 110.0;
@@ -21,12 +27,26 @@ const REMEMBERS_FURNI: [&str; 4] = ["wf_act_match_to_sshot", "wf_cnd_match_snaps
 pub struct Capture {
     pub area: Area,
     pub may_read_wired: bool,
+    pub labels: Labels,
+    /// What hangs on the walls, when it is saved too.
+    pub walls: Option<Walls>,
+    /// Only these, when they are chosen one by one. What hangs can then be out of the area.
+    pub only: Option<BTreeSet<FurniId>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Captured {
     pub preset: Preset,
     pub skips_wired: bool,
+    /// How many windows and old wired the hotel did not show.
+    pub unread: usize,
+    pub contracts: usize,
+    /// How many labels were written before the plugin could hear them.
+    pub untold: usize,
+    /// Whether something was hung on the walls before the plugin could hear where.
+    pub skips_walls: bool,
+    /// The sticky notes, which are not saved.
+    pub notes: usize,
 }
 
 fn inside(look: &RoomLook, area: Area) -> Vec<(i32, &RoomFurni)> {
@@ -40,16 +60,36 @@ fn inside(look: &RoomLook, area: Area) -> Vec<(i32, &RoomFurni)> {
 }
 
 pub async fn capture(hand: Hand, order: Capture) -> Result<Captured, String> {
-    let look = hand.look().await;
+    let mut look = hand.look().await;
+    if let Some(only) = &order.only {
+        look.furni.retain(|id, _| only.contains(&FurniId { number: *id, on_wall: false }));
+    }
     let furni = inside(&look, order.area);
-    if furni.is_empty() {
+    let (walls, notes) = match order.walls.as_ref().filter(|walls| walls.are_known) {
+        Some(walls) => hanging(&hand, walls, &look, &order).await,
+        None => (Vec::new(), 0),
+    };
+    if furni.is_empty() && walls.is_empty() {
         return Err("There are no furni there.".into());
     }
-    let wired: Vec<i32> = furni.iter().filter(|(_, furni)| WiredKind::of(&furni.class).is_some()).map(|(id, _)| *id).collect();
-    let skips_wired = !wired.is_empty() && !order.may_read_wired;
-    let (mut settings, mut variables) = (HashMap::new(), Vec::new());
-    if !wired.is_empty() && !skips_wired {
-        settings = read_wired(&hand, &wired).await?;
+    let asked: Vec<(i32, Asked)> = furni.iter().filter_map(|(id, furni)| Some((*id, Asked::of(&furni.class)?))).collect();
+    let contracts = furni.iter().filter(|(_, furni)| is_contract(&furni.class)).count();
+    let (mut labels, mut untold, mut hides) = (HashMap::new(), 0, false);
+    for (id, _) in furni.iter().filter(|(_, furni)| is_label(&furni.class)) {
+        match order.labels.of(*id) {
+            Known::Written(label) if label.is_of_the_wired() && !order.may_read_wired => hides = true,
+            Known::Written(label) => _ = labels.insert(*id, label),
+            Known::Untold => untold += 1,
+            Known::Blank => {}
+        }
+    }
+    let skips_wired = (!asked.is_empty() || hides) && !order.may_read_wired;
+    let (mut settings, mut unread, mut variables) = (Settings::default(), 0, Vec::new());
+    if !asked.is_empty() && !skips_wired {
+        (settings, unread) = read_settings(&hand, &asked).await?;
+    }
+    settings.labels = labels;
+    if !settings.wired.is_empty() {
         hand.say("Reading the variables");
         let found = hand.ask_variables(VARIABLES_MS).await;
         variables = found.ok_or("Stopped: the hotel did not send the wired variables.")?;
@@ -59,34 +99,92 @@ pub async fn capture(hand: Hand, order: Capture) -> Result<Captured, String> {
         dress.extend(hand.look_at_dress(some.iter().map(|(id, _)| *id).collect()).await);
         hand.rest().await;
     }
-    let preset = gather(&hand, &look, order.area, &dress, &settings, &variables).await;
-    Ok(Captured { preset, skips_wired })
+    let mut preset = gather(&hand, &look, order.area, &dress, &settings, &variables).await;
+    preset.walls = walls;
+    let skips_walls = order.walls.is_some_and(|walls| !walls.are_known);
+    Ok(Captured { preset, skips_wired, unread, contracts, untold, skips_walls, notes })
 }
 
-type Settings = HashMap<i32, WiredSettings>;
+/// What hangs over the area, and how many sticky notes are left out.
+async fn hanging(hand: &Hand, walls: &Walls, look: &RoomLook, order: &Capture) -> (Vec<Hung>, usize) {
+    let area = order.area;
+    let is_there = |id: i32, hook: Hook| match &order.only {
+        Some(only) => only.contains(&FurniId { number: id, on_wall: true }),
+        None => area.has(hook.tile()),
+    };
+    let mut there: Vec<_> = walls.iter().filter(|(id, hanging)| is_there(*id, hanging.hook)).collect();
+    there.sort_by_key(|(id, hanging)| (hanging.hook.is_right, hanging.hook.depth, hanging.hook.along, hanging.hook.drop, *id));
+    let base = look.lowest((area.x, area.y), (area.width, area.length)).unwrap_or_default();
+    let wall_top = walls.top(look.highest_floor());
+    let (corner, ground) = (Corner { tile: (area.x, area.y), base, wall_top }, Ground { look, wall_top });
+    let (mut hung, mut notes) = (Vec::new(), 0);
+    for some in there.chunks(DRESS_AT_ONCE) {
+        let seen = hand.look_with(Wish::OnWall(some.iter().map(|(id, _)| *id).collect())).await.on_wall;
+        for (id, hanging) in some {
+            match seen.get(id) {
+                Some((class, _)) if is_note(class) => notes += 1,
+                Some((class, state)) if !class.is_empty() => {
+                    hung.push(corner.hung(class, hanging.hook.under_the_top(ground), *state, &hanging.text));
+                }
+                _ => {}
+            }
+        }
+        hand.rest().await;
+    }
+    (hung, notes)
+}
 
-async fn read_wired(hand: &Hand, wired: &[i32]) -> Result<Settings, String> {
-    let (all, mut asked) = (wired.len(), 0);
-    let missing = || hand.heard(|heard| wired.iter().filter(|id| !heard.wired.contains_key(id)).copied().collect::<Vec<_>>());
+/// What the hotel is asked about a furni.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    Wired,
+    /// It may have nothing to show.
+    OldWired,
+    Dialog,
+}
+
+impl Asked {
+    fn of(class: &str) -> Option<Self> {
+        if is_dialog(class) {
+            return Some(Self::Dialog);
+        }
+        WiredKind::of(class).map(|_| if WiredKind::is_old(class) { Self::OldWired } else { Self::Wired })
+    }
+}
+
+#[derive(Default)]
+struct Settings {
+    wired: HashMap<i32, WiredSettings>,
+    dialogs: HashMap<i32, Vec<u8>>,
+    labels: HashMap<i32, Label>,
+}
+
+/// The settings of the wired and of the windows, and how many of those that may be left out did not arrive.
+async fn read_settings(hand: &Hand, asked: &[(i32, Asked)]) -> Result<(Settings, usize), String> {
+    let (all, mut count) = (asked.len(), 0);
+    let lacks = |heard: &Heard, id: &i32| !heard.wired.contains_key(id) && !heard.dialogs.contains_key(id);
+    let missing = || hand.heard(|heard| asked.iter().filter(|(id, _)| lacks(heard, id)).copied().collect::<Vec<_>>());
     for _ in 0..ROUNDS {
-        for id in missing() {
-            asked += 1;
-            let done = all.min(asked);
+        for (id, what) in missing() {
+            count += 1;
+            let done = all.min(count);
             hand.say(format!("Reading the wired: {done} of {all}"));
-            hand.send(Order::OpenWired(id));
+            hand.send(if what == Asked::Dialog { Order::OpenDialog(id) } else { Order::OpenWired(id) });
             hand.sleep(BETWEEN_WIRED_MS).await;
         }
-        let is_all = hand.hear(LAST_WIRED_MS, |heard| wired.iter().all(|id| heard.wired.contains_key(id)).then_some(())).await;
+        let is_all = hand.hear(LAST_WIRED_MS, |heard| (!asked.iter().any(|(id, _)| lacks(heard, id))).then_some(())).await;
         if is_all.is_some() {
             break;
         }
     }
-    let count = missing().len();
-    if count > 0 {
+    let (needed, others): (Vec<_>, Vec<_>) = missing().into_iter().partition(|(_, what)| *what == Asked::Wired);
+    if !needed.is_empty() {
+        let count = needed.len();
         return Err(format!("Stopped: the hotel did not show {count} of the {all} wired."));
     }
-    let heard = hand.heard(|heard| std::mem::take(&mut heard.wired));
-    Ok(heard.into_iter().map(|(id, (_, settings))| (id, settings)).collect())
+    let (wired, dialogs) = hand.heard(|heard| (std::mem::take(&mut heard.wired), std::mem::take(&mut heard.dialogs)));
+    let wired = wired.into_iter().map(|(id, (_, settings))| (id, settings)).collect();
+    Ok((Settings { wired, dialogs, labels: HashMap::new() }, others.len()))
 }
 
 /// What a wired remembers of its furni: `id,state,direction,x,y,altitude;…`, with an `N` for what it does not.
@@ -162,7 +260,13 @@ async fn gather(hand: &Hand, look: &RoomLook, area: Area, dress: &HashMap<i32, D
             }
             None => {}
         }
-        let (Some(kind), Some(settings)) = (kind, settings.get(id)) else { continue };
+        if let Some(settings) = settings.dialogs.get(id).cloned() {
+            preset.dialogs.push(Dialog { furni_id: number, settings });
+        }
+        if let Some(label) = settings.labels.get(id).cloned() {
+            preset.labels.push(Labelled { furni_id: number, label });
+        }
+        let (Some(kind), Some(settings)) = (kind, settings.wired.get(id)) else { continue };
         let mut wired = boxed(settings, number, &numbers);
         if kind == WiredKind::Variable {
             wired.variable_id = preset.wired.variables_map.get(&wired.config).cloned();
@@ -174,6 +278,9 @@ async fn gather(hand: &Hand, look: &RoomLook, area: Area, dress: &HashMap<i32, D
                 let altitude = binding.altitude.map(|height| height - base * 100);
                 preset.bindings.push(Binding { furni_id, location, altitude, ..binding });
             }
+        }
+        if is_area(class) {
+            preset.origin = Some(Spot { x: area.x, y: area.y });
         }
         preset.wired.of_mut(kind).push(wired);
     }

@@ -6,11 +6,16 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
 use crate::accents::{repair, repaired};
+use crate::dialogs::{are_whole, is_dialog};
+use crate::labels::{Label, is_label};
 use crate::script::Hand;
+use crate::walls::Hung;
 use crate::wired::WiredKind;
 
 const WIDEST: i32 = 256;
 const HIGHEST: f64 = 10_000.0;
+/// In pixels, from where the preset begins.
+const FURTHEST_ON_A_WALL: i32 = 1 << 20;
 /// How much of a text is read or written before the client goes on with its own work.
 const AT_ONCE: usize = 3 << 10;
 /// How many furni are checked before a rest.
@@ -23,6 +28,11 @@ pub struct Preset {
     pub bindings: Vec<Binding>,
     pub ads_backgrounds: Vec<AdsBackground>,
     pub recolorables: Vec<Recolorable>,
+    pub dialogs: Vec<Dialog>,
+    pub labels: Vec<Labelled>,
+    pub walls: Vec<Hung>,
+    /// The tile of the room where it was saved from. The areas of the wired are counted from the corner of that room.
+    pub origin: Option<Spot>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -121,6 +131,21 @@ pub struct Recolorable {
     pub blue: String,
 }
 
+/// A window that the wired show, with its settings as they travel.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Dialog {
+    pub furni_id: i32,
+    pub settings: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Labelled {
+    pub furni_id: i32,
+    pub label: Label,
+}
+
 impl Wireds {
     pub fn of(&self, kind: WiredKind) -> &[WiredBox] {
         match kind {
@@ -158,6 +183,11 @@ impl Preset {
         (furthest(|at| at.x), furthest(|at| at.y))
     }
 
+    /// The wired, the windows that they show and the labels.
+    pub fn count_wired(&self) -> usize {
+        self.wired.count() + self.dialogs.len() + self.labels.len()
+    }
+
     pub fn colour_of(&self, furni_id: i32) -> Option<[u8; 3]> {
         let mut colours = self.recolorables.iter();
         let colour = colours.find(|colour| colour.furni_id == furni_id)?;
@@ -175,6 +205,10 @@ impl Preset {
         if let Some(furni) = self.furni.iter().find(|furni| !is_near(furni)) {
             return Err(ReadError::TooFar(furni.class_name.clone()));
         }
+        let is_far = |hung: &&Hung| [hung.along, hung.depth, hung.height].iter().any(|far| far.unsigned_abs() > FURTHEST_ON_A_WALL as u32);
+        if let Some(hung) = self.walls.iter().find(is_far) {
+            return Err(ReadError::TooFar(hung.class_name.clone()));
+        }
         self.repair_texts();
         let ids = self.furni.iter().map(|furni| furni.id);
         let mut free = ids.max().unwrap_or_default();
@@ -191,6 +225,13 @@ impl Preset {
             let is_one = |wired: &WiredBox| kinds.get(&wired.wired_id) == Some(&kind);
             self.wired.of_mut(kind).retain(is_one);
         }
+        let those = |is_one: fn(&str) -> bool| {
+            let furni = self.furni.iter().filter(|furni| is_one(&furni.class_name));
+            furni.map(|furni| furni.id).collect::<HashSet<_>>()
+        };
+        let (shown, written) = (those(is_dialog), those(is_label));
+        self.dialogs.retain(|dialog| shown.contains(&dialog.furni_id) && are_whole(&dialog.settings));
+        self.labels.retain(|label| written.contains(&label.furni_id));
         Ok(self)
     }
 }
@@ -311,10 +352,14 @@ impl Reader<'_> {
                 "bindings" => preset.bindings = self.list().await?,
                 "adsBackgrounds" => preset.ads_backgrounds = self.list().await?,
                 "recolorables" => preset.recolorables = self.list().await?,
+                "dialogs" => preset.dialogs = self.list().await?,
+                "labels" => preset.labels = self.list().await?,
+                "wallItems" => preset.walls = self.list().await?,
+                "origin" => preset.origin = self.read()?,
                 _ => _ = self.read::<IgnoredAny>()?,
             }
         }
-        if preset.furni.is_empty() {
+        if preset.furni.is_empty() && preset.walls.is_empty() {
             return Err(ReadError::NotAPreset);
         }
         let pieces = preset.furni.len() / CHECKED_AT_ONCE;
@@ -378,6 +423,22 @@ pub async fn write(hand: Hand, preset: &Preset) -> String {
     if !preset.recolorables.is_empty() {
         writer.text += ",";
         writer.list("recolorables", &preset.recolorables).await;
+    }
+    if !preset.dialogs.is_empty() {
+        writer.text += ",";
+        writer.list("dialogs", &preset.dialogs).await;
+    }
+    if !preset.labels.is_empty() {
+        writer.text += ",";
+        writer.list("labels", &preset.labels).await;
+    }
+    if !preset.walls.is_empty() {
+        writer.text += ",";
+        writer.list("wallItems", &preset.walls).await;
+    }
+    if let Some(origin) = &preset.origin {
+        writer.text += ",\"origin\":";
+        writer.put(origin);
     }
     writer.text += "}";
     writer.text

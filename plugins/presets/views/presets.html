@@ -20,6 +20,9 @@
   <ui-border id="need_box" class="skin-15 panel" params="use_parent_graphic_context">
     <canvas id="needs" params="use_parent_graphic_context"/>
   </ui-border>
+  <span id="part_label" class="skin-3 small" params="use_parent_graphic_context">Build</span>
+  <select id="part_menu" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
+  <select id="turn_menu" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
   <span id="source_label" class="skin-3 small" params="use_parent_graphic_context">Furni from</span>
   <select id="source_menu" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
   <button id="drop_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Choose where the furni drop</button>
@@ -52,11 +55,14 @@
     <button id="usual_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Normal settings</button>
   </ui-border>
   <span id="new_label" class="skin-3 weight-bold label" params="use_parent_graphic_context" overflow_replace="...">Save a new preset</span>
+  <input type="checkbox" id="walls_checkbox" class="skin-3" params="input_event_processor use_parent_graphic_context"/>
+  <span id="walls_label" class="skin-3 small" params="use_parent_graphic_context">With the walls</span>
   <ui-border id="name_box" class="skin-3 field" params="use_parent_graphic_context">
     <input id="new_name" class="skin-3" max_chars="80" params="input_event_processor use_parent_graphic_context"/>
   </ui-border>
-  <button id="area_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Choose an area</button>
-  <button id="room_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">The whole room</button>
+  <button id="area_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">An area</button>
+  <button id="furni_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Pick furni</button>
+  <button id="room_button" class="skin-3 button-shiny-regular" params="input_event_processor use_parent_graphic_context">Whole room</button>
   <canvas id="status" params="use_parent_graphic_context"/>
 </div>
 
@@ -182,7 +188,7 @@
   left: 320px;
   top: 80px;
   width: 348px;
-  height: 296px;
+  height: 266px;
 }
 
 #needs {
@@ -190,7 +196,30 @@
   left: 6px;
   top: 6px;
   width: 338px;
-  height: 284px;
+  height: 254px;
+}
+
+#part_label {
+  position: absolute;
+  left: 324px;
+  top: 357px;
+  width: 70px;
+}
+
+#part_menu {
+  position: absolute;
+  left: 398px;
+  top: 353px;
+  width: 152px;
+  height: 24px;
+}
+
+#turn_menu {
+  position: absolute;
+  left: 556px;
+  top: 353px;
+  width: 112px;
+  height: 24px;
 }
 
 #source_label {
@@ -448,7 +477,22 @@
   position: absolute;
   left: 682px;
   top: 396px;
-  width: 304px;
+  width: 176px;
+}
+
+#walls_checkbox {
+  position: absolute;
+  left: 864px;
+  top: 394px;
+  width: 18px;
+  height: 18px;
+}
+
+#walls_label {
+  position: absolute;
+  left: 886px;
+  top: 396px;
+  width: 104px;
 }
 
 #name_box {
@@ -472,20 +516,30 @@
   position: absolute;
   left: 678px;
   top: 450px;
-  width: 151px;
+  width: 98px;
   height: 30px;
-  min-width: 151px;
-  max-width: 151px;
+  min-width: 98px;
+  max-width: 98px;
+}
+
+#furni_button {
+  position: absolute;
+  left: 784px;
+  top: 450px;
+  width: 98px;
+  height: 30px;
+  min-width: 98px;
+  max-width: 98px;
 }
 
 #room_button {
   position: absolute;
-  left: 837px;
+  left: 890px;
   top: 450px;
-  width: 151px;
+  width: 98px;
   height: 30px;
-  min-width: 151px;
-  max-width: 151px;
+  min-width: 98px;
+  max-width: 98px;
 }
 
 #status {

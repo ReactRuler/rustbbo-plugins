@@ -1,6 +1,6 @@
 [package]
 name = "presets"
-version = "1.0.0"
+version = "1.1.9"
 edition = "2024"
 authors = ["-Habbito"]
 publish = false
@@ -35,7 +35,8 @@ tr = "Bir odanın parçalarını wiredleriyle kaydeder ve başka bir odada yenid
 en = """
 Save an area or the whole room, and build it wherever you have rights:
 - the furni keep their place, height, direction and state, and the wired their settings
-- you see the preset in the room before you choose where it goes
+- what hangs on the walls is saved too, and goes with the preset or where you click
+- you see the preset in the room before you choose where it goes, and can turn it
 - the furni come from your inventory, from Builders Club or from both
 - folders and subfolders, and a list of what you are missing
 - a picture of each preset before you build it, and a log of what each build did
@@ -46,7 +47,8 @@ Commands: :presets, :ip, :ep and :abort."""
 es = """
 Guarda una zona o la sala entera y constrúyela donde tengas derechos:
 - los furnis conservan su sitio, altura, dirección y estado, y los wired sus ajustes
-- ves el preset en la sala antes de elegir dónde va
+- lo que cuelga en las paredes también se guarda, y va con el preset o donde hagas clic
+- ves el preset en la sala antes de elegir dónde va, y puedes girarlo
 - los furnis salen de tu inventario, del Builders Club o de ambos
 - carpetas y subcarpetas, y una lista de lo que te falta
 - una imagen de cada preset antes de construirlo, y un registro de lo que hizo cada construcción
@@ -57,7 +59,8 @@ Comandos: :presets, :ip, :ep y :abort."""
 de = """
 Speichere einen Bereich oder den ganzen Raum und baue ihn überall auf, wo du Rechte hast:
 - die Möbel behalten Platz, Höhe, Richtung und Zustand, die Wired ihre Einstellungen
-- du siehst die Vorlage im Raum, bevor du ihren Platz wählst
+- was an den Wänden hängt, wird mitgespeichert und kommt mit der Vorlage oder dorthin, wo du klickst
+- du siehst die Vorlage im Raum, bevor du ihren Platz wählst, und kannst sie drehen
 - die Möbel kommen aus deinem Inventar, vom Builders Club oder aus beiden
 - Ordner und Unterordner und eine Liste dessen, was dir fehlt
 - ein Bild jeder Vorlage vor dem Aufbauen und ein Protokoll zu jedem Aufbau
@@ -68,7 +71,8 @@ Befehle: :presets, :ip, :ep und :abort."""
 fr = """
 Enregistre une zone ou tout l'appart, et reconstruis-le là où tu as des droits :
 - les mobis gardent leur place, hauteur, direction et état, et les wired leurs réglages
-- tu vois le préréglage dans l'appart avant de choisir sa place
+- ce qui est accroché aux murs est enregistré aussi, et va avec le préréglage ou là où tu cliques
+- tu vois le préréglage dans l'appart avant de choisir sa place, et tu peux le tourner
 - les mobis viennent de ton inventaire, du Builders Club ou des deux
 - des dossiers et sous-dossiers, et une liste de ce qui te manque
 - une image de chaque préréglage avant de le construire, et un journal de chaque construction
@@ -79,7 +83,8 @@ Commandes : :presets, :ip, :ep et :abort."""
 it = """
 Salva un'area o tutta la stanza e ricostruiscila dove hai i diritti:
 - i furni mantengono posto, altezza, direzione e stato, e i wired le loro impostazioni
-- vedi il preset nella stanza prima di scegliere dove va
+- anche ciò che è appeso alle pareti viene salvato, e va con il preset o dove clicchi
+- vedi il preset nella stanza prima di scegliere dove va, e puoi girarlo
 - i furni vengono dal tuo inventario, dal Builders Club o da entrambi
 - cartelle e sottocartelle, e una lista di ciò che ti manca
 - un'immagine di ogni preset prima di costruirlo, e un registro di ogni costruzione
@@ -90,7 +95,8 @@ Comandi: :presets, :ip, :ep e :abort."""
 pt = """
 Salve uma área ou o quarto inteiro e monte onde você tiver direitos:
 - os mobis mantêm lugar, altura, direção e estado, e os wired suas configurações
-- você vê o preset no quarto antes de escolher onde ele fica
+- o que está nas paredes também é salvo, e vai com o preset ou onde você clicar
+- você vê o preset no quarto antes de escolher onde ele fica, e pode virá-lo
 - os mobis vêm do seu inventário, do Builders Club ou dos dois
 - pastas e subpastas, e uma lista do que falta
 - uma imagem de cada preset antes de montar, e um registro de cada montagem
@@ -101,7 +107,8 @@ Comandos: :presets, :ip, :ep e :abort."""
 nl = """
 Bewaar een gebied of de hele kamer en bouw het waar je rechten hebt:
 - de meubi's houden hun plek, hoogte, richting en stand, en de wired hun instellingen
-- je ziet de preset in de kamer voordat je kiest waar hij komt
+- wat aan de muren hangt wordt ook bewaard, en komt bij de preset of waar je klikt
+- je ziet de preset in de kamer voordat je kiest waar hij komt, en kunt hem draaien
 - de meubi's komen uit je inventaris, van Builders Club of allebei
 - mappen en submappen, en een lijst van wat je mist
 - een afbeelding van elke preset voordat je hem bouwt, en een logboek van elke bouw
@@ -112,7 +119,8 @@ Commando's: :presets, :ip, :ep en :abort."""
 fi = """
 Tallenna alue tai koko huone ja rakenna se missä tahansa, missä sinulla on oikeudet:
 - huonekalut säilyttävät paikan, korkeuden, suunnan ja tilan, ja wiredit asetuksensa
-- näet mallin huoneessa ennen kuin valitset sen paikan
+- myös seinillä olevat tallennetaan, ja ne tulevat mallin mukana tai siihen, mihin napsautat
+- näet mallin huoneessa ennen kuin valitset sen paikan, ja voit kääntää sitä
 - huonekalut tulevat tavaraluettelostasi, Builders Clubista tai molemmista
 - kansiot ja alikansiot sekä luettelo puuttuvista
 - kuva jokaisesta mallista ennen rakentamista ja loki jokaisesta rakennuksesta
@@ -123,7 +131,8 @@ Komennot: :presets, :ip, :ep ja :abort."""
 tr = """
 Bir alanı ya da tüm odayı kaydet ve haklarının olduğu her yerde kur:
 - mobiler yerini, yüksekliğini, yönünü ve durumunu, wiredler de ayarlarını korur
-- yerini seçmeden önce hazır ayarı odada görürsün
+- duvarlarda asılı olanlar da kaydedilir, hazır ayarla birlikte ya da tıkladığın yere gider
+- yerini seçmeden önce hazır ayarı odada görürsün ve çevirebilirsin
 - mobiler envanterinden, Builders Club'dan ya da ikisinden gelir
 - klasörler, alt klasörler ve eksiklerinin listesi
 - kurmadan önce her hazır ayarın resmi ve her kurulumun kaydı
@@ -144,26 +153,26 @@ fi = "Mallin huonekalujen asettamiseen yksi kerrallaan. Pysäytä, :abort tai hu
 tr = "Hazır ayarın mobilerini tek tek yerleştirmek için. Durdur, :abort ya da odadan çıkmak bunu bitirir"
 
 [package.metadata.plugin.permissions.packets]
-en = "To move furni onto the stacking tile, and to read and save the settings of the wired"
-es = "Para mover furnis sobre la baldosa para apilar, y leer y guardar los ajustes de los wired"
-de = "Um Möbel auf die Stapelfliese zu stellen und die Einstellungen der Wired zu lesen und zu speichern"
-fr = "Pour déplacer les mobis sur la dalle d'empilement, et lire et enregistrer les réglages des wired"
-it = "Per spostare i furni sulla mattonella per impilare, e leggere e salvare le impostazioni dei wired"
-pt = "Para mover mobis sobre o piso para empilhar, e ler e salvar as configurações dos wired"
-nl = "Om meubi's op de stapeltegel te zetten, en de instellingen van de wired te lezen en te bewaren"
-fi = "Huonekalujen siirtämiseen pinoamislaatalle sekä wiredien asetusten lukemiseen ja tallentamiseen"
-tr = "Mobileri istifleme karosuna taşımak, wiredlerin ayarlarını okumak ve kaydetmek için"
+en = "To move furni onto the stacking tile, hang furni on the walls, and read and save the settings of the wired"
+es = "Para mover furnis a la baldosa para apilar, colgarlos en las paredes y leer y guardar los ajustes de los wired"
+de = "Um Möbel auf die Stapelfliese zu stellen, an Wände zu hängen und Wired-Einstellungen zu lesen und zu speichern"
+fr = "Pour déplacer les mobis sur la dalle, les accrocher aux murs, et lire et enregistrer les réglages des wired"
+it = "Per spostare i furni sulla mattonella, appenderli alle pareti, e leggere e salvare le impostazioni dei wired"
+pt = "Para mover mobis ao piso para empilhar, pendurá-los nas paredes, e ler e salvar as configurações dos wired"
+nl = "Om meubi's op de stapeltegel te zetten en op te hangen, en de instellingen van de wired te lezen en te bewaren"
+fi = "Huonekalujen siirtoon pinoamislaatalle ja seinille sekä wiredien asetusten lukemiseen ja tallentamiseen"
+tr = "Mobileri istifleme karosuna taşımak, duvarlara asmak, wiredlerin ayarlarını okumak ve kaydetmek için"
 
 [package.metadata.plugin.permissions.furni]
-en = "To set the height of the stacking tile, and to use furni until they have their state"
-es = "Para ajustar la altura de la baldosa para apilar y usar furnis hasta que tengan su estado"
-de = "Um die Höhe der Stapelfliese einzustellen und Möbel zu benutzen, bis ihr Zustand stimmt"
-fr = "Pour régler la hauteur de la dalle d'empilement et utiliser les mobis jusqu'à avoir leur état"
-it = "Per regolare l'altezza della mattonella per impilare e usare i furni finché hanno il loro stato"
-pt = "Para ajustar a altura do piso para empilhar e usar mobis até ficarem no estado certo"
-nl = "Om de hoogte van de stapeltegel in te stellen en meubi's te gebruiken tot hun stand klopt"
-fi = "Pinoamislaatan korkeuden säätämiseen ja huonekalujen käyttämiseen, kunnes niiden tila on oikea"
-tr = "İstifleme karosunun yüksekliğini ayarlamak ve mobileri doğru duruma gelene kadar kullanmak için"
+en = "To set the height of the stacking tile, use furni until they have their state, and pick up what it hung by mistake"
+es = "Para ajustar la altura de la baldosa, usar furnis hasta que tengan su estado y recoger lo que cuelgue por error"
+de = "Um die Höhe der Stapelfliese und den Zustand der Möbel einzustellen und falsch Aufgehängtes aufzuheben"
+fr = "Pour régler la hauteur de la dalle et l'état des mobis, et reprendre ce qui a été accroché par erreur"
+it = "Per regolare l'altezza della mattonella e lo stato dei furni, e riprendere ciò che appende per errore"
+pt = "Para ajustar a altura do piso e o estado dos mobis, e recolher o que pendurar por engano"
+nl = "Om de hoogte van de stapeltegel en de stand van meubi's in te stellen en op te pakken wat het verkeerd ophangt"
+fi = "Pinoamislaatan korkeuden ja huonekalujen tilan säätämiseen ja väärin ripustettujen poimimiseen"
+tr = "İstifleme karosunun yüksekliğini ve mobilerin durumunu ayarlamak, yanlış astıklarını geri almak için"
 
 [package.metadata.plugin.permissions.inventory]
 en = "To tell you which furni of a preset you have and which you are missing"

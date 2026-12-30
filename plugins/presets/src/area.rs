@@ -14,6 +14,13 @@ impl Area {
         Self { x: one.0.min(other.0), y: one.1.min(other.1), width, length }
     }
 
+    /// The smallest one with all these tiles.
+    pub fn around(tiles: &[(i32, i32)]) -> Option<Self> {
+        let (left, right) = (tiles.iter().map(|tile| tile.0).min()?, tiles.iter().map(|tile| tile.0).max()?);
+        let (top, bottom) = (tiles.iter().map(|tile| tile.1).min()?, tiles.iter().map(|tile| tile.1).max()?);
+        Some(Self::between((left, top), (right, bottom)))
+    }
+
     pub fn has(self, (x, y): (i32, i32)) -> bool {
         (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.length).contains(&y)
     }

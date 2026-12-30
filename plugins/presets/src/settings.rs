@@ -2,7 +2,7 @@ use plugins::prelude::*;
 use plugins::ui::MenuPart;
 
 use crate::build::Pace;
-use crate::stock::Source;
+use crate::stock::{Part, Source};
 
 const TILES: [Option<(i32, i32)>; 7] = [None, Some((1, 1)), Some((1, 2)), Some((2, 2)), Some((4, 4)), Some((6, 6)), Some((8, 8))];
 const PLACING: [Option<u32>; 9] = [None, Some(100), Some(150), Some(200), Some(250), Some(300), Some(400), Some(600), Some(1_000)];
@@ -28,6 +28,10 @@ pub struct Options {
     pub skips_missing: bool,
     #[default(true)]
     pub sets_wired: bool,
+    pub part: Part,
+    /// Whether what hangs on the walls is saved with a preset.
+    #[default(true)]
+    pub saves_walls: bool,
 }
 
 fn time(ms: u32, usual: u32) -> String {
@@ -60,7 +64,7 @@ impl Options {
     }
 
     pub fn reset(&mut self) {
-        *self = Self { source: self.source, ..Self::default() };
+        *self = Self { source: self.source, part: self.part, saves_walls: self.saves_walls, ..Self::default() };
     }
 
     pub fn pick_tile(&mut self, menu: &mut MenuPart) -> bool {
