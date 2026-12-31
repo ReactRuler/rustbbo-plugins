@@ -3,7 +3,7 @@ use plugins::testing::Client;
 
 use super::*;
 use crate::market::{Words, page_of_offers};
-use crate::offers::NftOffer;
+use crate::offers::{NftOffer, Number};
 
 const LAMP: &str = "rare_dragonlamp";
 
@@ -25,8 +25,6 @@ fn in_a_hotel() -> Client<FurniPrice> {
     for code in [LAMP, BUS, "nft_redhologram", "hc_wall_lamp"] {
         let other = code.strip_prefix("nft_").map_or_else(|| format!("nft_{code}"), str::to_owned);
         client.when(|| Furniture.class_named(&other), None);
-        let name = Client::with(FurniPrice::default()).room_has(code).class.name;
-        client.when(|| Furniture.search_classes(&name), Vec::new());
     }
     client
 }
@@ -100,27 +98,14 @@ fn what_nobody_sells_has_no_price() {
 }
 
 #[test]
-fn the_button_opens_the_marketplace_on_the_furni() {
+fn the_button_opens_the_marketplace() {
     let mut client = with_a_lamp();
-    let name = client.room_has(LAMP).class.name;
     client.open_on(FurniPrice::OF_FURNI, LAMP).click("market");
     assert!(client.did(|| Page::Catalog.open()) && client.did(|| Shop.ask_pages()));
 
     client.happens(ShopPages { pages: vec![page(40, "Marketplace", None, 0)] });
     client.wait(Duration::from_secs(1));
-    assert!(client.did(|| Shop.open(40)) && client.did(|| Shop.ask_offers(40)));
-
-    client.happens(ShopOffers { page: 40, offers: Vec::new() });
-    client.wait(Duration::from_secs(1));
-    let search = MarketSearch { least: Some(-1), ..MarketSearch::named(&name) };
-    assert!(client.did(|| Market.ask(&search)), "{:?}", client.done());
-    let before = searches(&client);
-    client.wait(Duration::from_secs(3));
-    assert_eq!(searches(&client), before + 1, "the hotel did not answer, so it is asked again");
-    search_leaves(&mut client, &name);
-    client.happens(PacketIn::new(Incoming::MarketPlaceOffers, list_of(&[])));
-    client.wait(Duration::from_secs(3));
-    assert_eq!(searches(&client), before + 1, "the list is in the window");
+    assert!(client.did(|| Shop.open(40)), "{:?}", client.done());
 
     client.forget();
     client.open_on(FurniPrice::OF_FURNI, LAMP).click("market");
@@ -184,14 +169,14 @@ fn it_speaks_spanish() {
     client.open_on(FurniPrice::OF_FURNI, LAMP);
     client.happens(prices(LAMP, 28, 1, 7));
     let mut window = client.open_on(FurniPrice::OF_FURNI, LAMP);
-    for text in ["Precio medio", "28 créditos", "1 crédito", "Ver en el Mercadillo"] {
+    for text in ["Precio medio", "28 créditos", "1 crédito", "Abrir el Mercadillo"] {
         assert!(window.shows(text), "{text} is not in {}", window.story());
     }
 }
 
 #[test]
 fn every_language_has_every_text() {
-    let english = ["Average price", "Lowest price", "For sale", "In this room", "28 credits", "See in marketplace"];
+    let english = ["Average price", "Lowest price", "For sale", "In this room", "28 credits", "Open the marketplace"];
     let alone = ["In the shop", "Read prices", "Average price", "Lowest price"];
     for language in ["es", "de", "fr", "it", "pt", "nl", "fi", "tr"] {
         let mut client = in_a_hotel();
@@ -236,7 +221,7 @@ fn read_shop(client: &mut Client<FurniPrice>, offers: Vec<Offer>) {
     assert!(client.open_on(FurniPrice::OF_FURNI, LAMP).shows("1 / 2"));
     client.wait(Duration::from_secs(1));
     client.happens(ShopOffers { page: 7, offers });
-    client.wait(Duration::from_secs(8));
+    client.wait(Duration::from_secs(20));
     assert!(client.did(|| Chat.notice("The prices of the shop are ready")));
     assert!(!client.did(|| Shop.ask_offers(8)), "a page without offers is not asked for");
 }
@@ -331,26 +316,28 @@ fn list_of(nfts: &[NftOffer]) -> Vec<u8> {
     body
 }
 
-/// The hotel answers a search with these NFTs, besides the furni in credits.
+/// The hotel answers a search of this plugin with these NFTs, besides the furni in credits.
 fn list_arrives(client: &mut Client<FurniPrice>, name: &str, offers: Vec<MarketOffer>, nfts: &[NftOffer]) {
-    search_leaves(client, name);
-    let packet = client.happens(PacketIn::new(Incoming::MarketPlaceOffers, list_of(nfts)));
-    assert!(!packet.is_cancelled(), "the client may need it");
+    list_of_the_player_arrives(client, nfts);
     client.happens(MarketFound { search: MarketSearch::named(name), offers });
 }
 
-/// A search leaves for the hotel, of the plugin or of the player.
-fn search_leaves(client: &mut Client<FurniPrice>, name: &str) {
-    let mut packet = PacketOut::new(Outgoing::GetMarketplaceOffers, Vec::new());
-    packet.write((-1, -1, name));
-    assert!(!client.happens(packet).is_cancelled());
+/// The player has searched in the window of the client: the plugins only get the message.
+fn list_of_the_player_arrives(client: &mut Client<FurniPrice>, nfts: &[NftOffer]) {
+    let packet = client.happens(PacketIn::new(Incoming::MarketPlaceOffers, list_of(nfts)));
+    assert!(!packet.is_cancelled(), "the client may need it");
 }
 
-/// The question about the prices of a furni leaves for the hotel.
-fn number_leaves(client: &mut Client<FurniPrice>, id: i32) -> PacketOut {
-    let mut packet = PacketOut::new(Outgoing::GetMarketplaceItemStats, Vec::new());
-    packet.write((1, id));
-    client.happens(packet)
+/// The hotel answers with the prices of a furni, which has this number.
+fn number_arrives(client: &mut Client<FurniPrice>, class: &str, id: i32) {
+    number_of_the_player_arrives(client, id);
+    client.happens(prices(class, 0, -1, 0));
+}
+
+fn number_of_the_player_arrives(client: &mut Client<FurniPrice>, id: i32) {
+    let mut packet = PacketIn::new(Incoming::MarketplaceItemStats, Vec::new());
+    packet.write(((203, 18, 30), vec![(-1, 200, 3), (-2, 210, 4)], (1, id), (204, 200)));
+    assert!(!client.happens(packet).is_cancelled());
 }
 
 fn searches(client: &Client<FurniPrice>) -> usize {
@@ -377,7 +364,8 @@ fn an_nft_says_its_price_in_emeralds_and_in_dollars() {
     let mut client = with_a_bus();
     let name = client.room_has(BUS).class.name;
     assert_eq!(searches(&client), 1);
-    assert!(number_leaves(&mut client, 14906).is_cancelled(), "the hotel is not asked for its price in credits");
+    assert!(client.did(|| Market.ask_prices(BUS)), "the answer has its number");
+    number_arrives(&mut client, BUS, 14906);
     list_arrives(&mut client, &name, Vec::new(), &[nft_offer("unknown", 14906, 1999, 1900, 1), nft_offer("another", 3, 5, 5, 5)]);
     client.page_answers(&nft::address_of(BUS), STACKS);
     let mut window = client.open_on(FurniPrice::OF_FURNI, BUS);
@@ -412,18 +400,99 @@ fn a_gold_bar_turns_the_dollars_into_credits() {
 }
 
 #[test]
-fn what_the_client_asks_for_goes_on() {
+fn a_list_of_the_player_is_good_too() {
     let mut client = with_a_bus();
-    let name = client.room_has(BUS).class.name;
-    assert!(number_leaves(&mut client, 14906).is_cancelled());
-    assert!(!number_leaves(&mut client, 20).is_cancelled(), "the client asked for this one");
-    list_arrives(&mut client, "another search", Vec::new(), &[nft_offer("x", 3, 7, 7, 7)]);
+    number_of_the_player_arrives(&mut client, 3);
+    number_arrives(&mut client, BUS, 14906);
+    list_of_the_player_arrives(&mut client, &[nft_offer("x", 3, 7, 7, 7)]);
     assert!(!client.open_on(FurniPrice::OF_FURNI, BUS).shows("7 emeralds"), "it is of another furni");
-    list_arrives(&mut client, "another search", Vec::new(), &[nft_offer("x", 14906, 7, 7, 7)]);
-    assert!(client.open_on(FurniPrice::OF_FURNI, BUS).shows("7 emeralds"), "any list that has it is good");
-    list_arrives(&mut client, &name, Vec::new(), &[nft_offer("x", 14906, 6, 5, 7), nft_offer("x", 14906, 9, 5, 1)]);
+    list_of_the_player_arrives(&mut client, &[nft_offer("x", 14906, 6, 5, 7), nft_offer("x", 14906, 9, 5, 1)]);
     let mut window = client.open_on(FurniPrice::OF_FURNI, BUS);
     assert!(window.shows("6 emeralds"), "the cheapest of all of them: {}", window.story());
+}
+
+#[test]
+fn a_number_that_arrives_after_the_list_is_in_time() {
+    let mut client = with_a_bus();
+    let name = client.room_has(BUS).class.name;
+    list_arrives(&mut client, &name, Vec::new(), &[nft_offer("x", 14906, 6, 5, 7)]);
+    assert!(!client.open_on(FurniPrice::OF_FURNI, BUS).shows("6 emeralds"));
+    number_arrives(&mut client, BUS, 14906);
+    assert!(client.open_on(FurniPrice::OF_FURNI, BUS).shows("6 emeralds"));
+}
+
+fn listed(class: &str, name: &str, price: i32, average: i32, count: i32) -> MarketOffer {
+    MarketOffer { id: 1, name: name.to_owned(), class: class.to_owned(), is_wall: false, price, average, count }
+}
+
+/// `Market.ask_prices` sends nothing for a poster in clients of 1.7.0 and before.
+#[test]
+fn a_poster_without_an_answer_changes_nothing_for_the_others() {
+    const POSTER: &str = "poster5";
+    let mut client = with_a_bus();
+    client.when(|| Furniture.class_named("nft_poster5"), None);
+    let name = client.room_has(POSTER).class.name;
+    client.room_has(LAMP);
+    client.open_on(FurniPrice::OF_FURNI, POSTER);
+    client.open_on(FurniPrice::OF_FURNI, BUS);
+    client.open_on(FurniPrice::OF_FURNI, LAMP);
+    number_arrives(&mut client, BUS, 14906);
+    number_of_the_player_arrives(&mut client, 77);
+    number_of_the_player_arrives(&mut client, 295);
+    client.happens(prices(LAMP, 203, 204, 18));
+    let numbers = [BUS, LAMP].map(|code| client.plugin().marketplace.number(code));
+    assert_eq!(numbers, [14906, 295].map(|id| Some(Number { on_wall: false, id })));
+    assert!(client.plugin().marketplace.number(POSTER).is_none());
+    assert!(client.open_on(FurniPrice::OF_FURNI, LAMP).shows("204 credits"));
+
+    // Its price is the one of its own code, among others with a similar name.
+    client.open_on(FurniPrice::OF_FURNI, POSTER);
+    client.wait(Duration::from_secs(5));
+    client.open_on(FurniPrice::OF_FURNI, POSTER);
+    let offers = vec![listed("xmas_holly", "Holly decoration", 2, 9, 271), listed(POSTER, &name, 3, 0, 651), listed("poster50", &name, 8, 6, 12)];
+    list_arrives(&mut client, &name, offers, &[]);
+    let mut window = client.open_on(FurniPrice::OF_FURNI, POSTER);
+    assert!(window.shows("3 credits") && window.shows("651") && !window.shows("…"), "{}", window.story());
+    assert!(!window.shows("8 credits") && !window.shows("2 credits"), "{}", window.story());
+}
+
+#[test]
+fn a_furni_with_the_name_of_an_nft_is_not_one() {
+    const GOLD: &str = "CF_50_goldbar";
+    let mut client = in_a_hotel();
+    let class = client.room_has(GOLD).class;
+    client.when(|| Furniture.class_named("nft_CF_50_goldbar"), None);
+    let nft = FurniClass { code: "nft_cf25_goldbar".to_owned(), ..class.clone() };
+    let name = class.name.clone();
+    client.when(|| Furniture.search_classes(&name), vec![class, nft]);
+    let mut window = client.open_on(FurniPrice::OF_FURNI, GOLD);
+    assert!(window.shows("Average price") && !window.shows("NFT version"), "{}", window.story());
+}
+
+#[test]
+fn the_same_furni_are_not_counted_all_the_time() {
+    let mut client = in_a_hotel();
+    client.room_has(LAMP);
+    let count = |client: &Client<FurniPrice>| client.done().iter().filter(|done| done.contains("of_class")).count();
+    client.forget();
+    for _ in 0..9 {
+        client.open_on(FurniPrice::OF_FURNI, LAMP);
+        client.wait(Duration::from_secs(1));
+    }
+    assert!(count(&client) <= 1, "{:?}", client.done());
+    client.room_has(LAMP);
+    client.wait(Duration::from_secs(3));
+    assert!(client.open_on(FurniPrice::OF_FURNI, LAMP).shows("2"));
+}
+
+#[test]
+fn a_page_of_immutable_is_read_without_building_it() {
+    let read = |text: &'static str, key: &str| json::value(text.as_bytes(), key).and_then(json::text);
+    assert_eq!(read(r#"{"a": {"b": "}\"]"}, "b" : "one", "c":null}"#, "b"), Some("one"), "only the keys of the object itself count");
+    assert_eq!((read(r#"{"a":1}"#, "b"), read("<html>", "a"), read(r#"{"a":"1"#, "a"), read("", "a")), (None, None, None, None));
+    assert_eq!(read(r#"{"a":1,"b":[}"#, "c"), None);
+    assert_eq!(json::items(b"[ 1, {\"a\":[2,3]} ,\"x,y\"]").map(|items| items.len()), Some(3));
+    assert_eq!((json::items(b"[]").map(|items| items.len()), json::items(b"{}"), json::items(b"[1")), (Some(0), None, None));
 }
 
 /// A client with a lamp that has an NFT with this name, when the lamp has been clicked.
@@ -449,8 +518,9 @@ fn a_furni_says_what_its_nft_costs() {
         let (mut client, name) = with_a_twin(None);
         assert!(client.open_on(FurniPrice::OF_FURNI, LAMP).shows("NFT version"));
         assert_eq!(searches(&client), 1, "one search finds both");
-        assert!(number_leaves(&mut client, 16620).is_cancelled());
-        assert!(!number_leaves(&mut client, 295).is_cancelled());
+        number_arrives(&mut client, &format!("nft_{LAMP}"), 16620);
+        number_of_the_player_arrives(&mut client, 295);
+        client.happens(prices(LAMP, 203, 204, 18));
         let listed = MarketOffer { id: 1, name: name.clone(), class: LAMP.to_owned(), is_wall: false, price: 204, average: 198, count: 18 };
         list_arrives(&mut client, &name, vec![listed], &[nft_offer("unknown", id, 220, 0, 1)]);
         let mut window = client.open_on(FurniPrice::OF_FURNI, LAMP);
@@ -469,29 +539,6 @@ fn a_furni_says_what_its_nft_costs() {
 }
 
 #[test]
-fn a_button_opens_the_page_of_the_nft() {
-    let (mut client, _) = with_a_twin(None);
-    let address = nft::address_of(&format!("nft_{LAMP}"));
-    assert!(!client.open_on(FurniPrice::OF_FURNI, LAMP).shows("SecureHabbo"), "it is not known yet whether it has one");
-    client.page_answers(&address, STACKS);
-    client.open_on(FurniPrice::OF_FURNI, LAMP).click("secure");
-    let page = format!("https://www.securehabbo.com/market/nft_{LAMP}");
-    assert!(client.did(|| Web.open(&page)), "{:?}", client.done());
-
-    let mut client = with_a_bus();
-    client.page_answers(&nft::address_of(BUS), r#"{"result":[]}"#);
-    assert!(!client.open_on(FurniPrice::OF_FURNI, BUS).shows("SecureHabbo"), "it has no page");
-
-    for (code, page) in [
-        ("nft_rare_dragonlamp*1", "nft_a2_rare_dragonlamp"),
-        ("nft_rare_elephant_statue*1", "nft_A0_rarelephantsilver"),
-        ("nft_rare_colourable_dragonlamp*3", "nft_rare_colourable_dragonlamp_3"),
-    ] {
-        assert_eq!(nft::page_of(code), format!("https://www.securehabbo.com/market/{page}"));
-    }
-}
-
-#[test]
 fn an_nft_says_what_its_furni_costs() {
     let nft = format!("nft_{LAMP}");
     for id in [16620, 295] {
@@ -501,8 +548,8 @@ fn an_nft_says_what_its_furni_costs() {
         client.when(|| Furniture.class_named(LAMP), Some(normal));
         client.open_on(FurniPrice::OF_FURNI, &*nft);
         assert_eq!(searches(&client), 1, "one search finds both");
-        assert!(number_leaves(&mut client, 16620).is_cancelled());
-        assert!(!number_leaves(&mut client, 295).is_cancelled());
+        number_arrives(&mut client, &nft, 16620);
+        number_of_the_player_arrives(&mut client, 295);
         client.happens(prices(LAMP, 203, 204, 18));
         let listed = MarketOffer { id: 1, name: class.name.clone(), class: LAMP.to_owned(), is_wall: false, price: 204, average: 198, count: 18 };
         list_arrives(&mut client, &class.name, vec![listed], &[nft_offer("unknown", id, 220, 0, 1)]);
@@ -521,7 +568,7 @@ fn an_nft_with_another_name_is_looked_for_with_its_own() {
     client.wait(Duration::from_secs(3));
     client.open_on(FurniPrice::OF_FURNI, LAMP);
     assert_eq!(searches(&client), 2);
-    number_leaves(&mut client, 16620);
+    number_arrives(&mut client, &format!("nft_{LAMP}"), 16620);
     list_arrives(&mut client, &name, Vec::new(), &[]);
     list_arrives(&mut client, "Doormat", Vec::new(), &[nft_offer("unknown", 16620, 31, 0, 1)]);
     let mut window = client.open_on(FurniPrice::OF_FURNI, LAMP);

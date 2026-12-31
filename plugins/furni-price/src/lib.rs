@@ -1,4 +1,4 @@
-//! Says what the selected furni costs in the marketplace, in the shop and as an NFT, and opens the marketplace on it.
+//! Says what the selected furni costs in the marketplace, in the shop and as an NFT.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -6,6 +6,7 @@ use plugins::prelude::*;
 
 mod codes;
 mod emeralds;
+mod json;
 mod market;
 mod nft;
 mod offers;
@@ -14,11 +15,10 @@ mod table;
 #[cfg(test)]
 mod tests;
 
-use emeralds::{Emeralds, Marketplace};
-use nft::{Nfts, dollars, in_credits, is_nft, page_of, sale_label};
-use offers::Number;
+use emeralds::{Emeralds, InList, Marketplace};
+use nft::{Nfts, dollars, in_credits, is_nft, sale_label};
 use shop::{QUESTION, Reading, ShopPrice, written};
-use table::{NOTHING, Paper, Table, WAITING, fold_line, market_button, refresh_button, secure_button};
+use table::{NOTHING, Paper, Table, WAITING, fold_line, market_button, refresh_button};
 
 /// How long a price is good, in seconds: after that, it is asked for again when its furni is looked at.
 const FRESH: i64 = 120;
@@ -27,18 +27,15 @@ const PATIENCE: i64 = 15;
 /// What the client needs to show the page of the marketplace, once the hotel has sent it.
 const SETTLE: Duration = Duration::from_millis(600);
 
-/// How the hotel writes that a furni hangs on a wall.
-const ON_WALL: i32 = 2;
-
 /// How long the hotel has to answer about a furni before it is asked again, in seconds.
 const AGAIN: i64 = 5;
 /// How long the prices of a furni are asked for after the player wants them, with the tries that it may need, in seconds.
 const REQUEST: i64 = 60;
 /// How long until they can be wanted again.
 const REQUEST_PAUSE: i64 = 4;
-/// How long the list has to appear in the window of the marketplace, and how many times it is asked for.
-const LIST_WAIT: Duration = Duration::from_millis(2500);
-const LIST_TRIES: u32 = 4;
+/// How long a count of the furni of the room is good, in seconds. The client gives all of them each time, which is a lot of work in a room
+/// with hundreds of the same one.
+const COUNTED: i64 = 10;
 
 /// What the marketplace says of a kind of furni.
 struct Quote {
@@ -49,14 +46,6 @@ struct Quote {
     found: Option<MarketPrices>,
 }
 
-/// The list of offers that the window of the marketplace has to show.
-struct Filling {
-    name: String,
-    tries: u32,
-    /// How many lists have arrived in that window since the last try.
-    lists: i32,
-}
-
 #[plugin]
 struct FurniPrice {
     /// By the code of the furni.
@@ -65,9 +54,12 @@ struct FurniPrice {
     /// The page of the shop with the offers of the marketplace, once it is known.
     #[skip]
     page: Option<i32>,
-    /// The name of the furni the marketplace has to show when its page is open.
+    /// The player wants to see that page, once it is known.
     #[skip]
-    wanted: Option<String>,
+    is_market_wanted: bool,
+    /// How many of each furni there are in the room and when they were counted, by their code.
+    #[skip]
+    counts: HashMap<String, (i64, usize)>,
     /// When the prices of the shop were read, in seconds since 1970. It is 0 until then.
     read_at: i64,
     /// The language of the hotel they were read in: the names are of that one.
@@ -101,49 +93,35 @@ struct FurniPrice {
     is_window_due: bool,
     #[skip]
     has_wall_panel: bool,
-    #[skip]
-    filling: Option<Filling>,
-    #[skip]
-    filling_clock: Timer,
 }
 
 #[events]
 impl Events for FurniPrice {
+    /// It arrives right after its message, which has the number of the furni.
     fn market_prices(&mut self, prices: &MarketPrices) {
+        self.marketplace.code_arrives(&prices.class);
         if let Some(price) = self.prices.get_mut(&prices.class) {
             price.found = Some(prices.clone());
             price.is_answered = true;
         }
     }
 
-    /// It arrives before `market_found`, which does not have the NFTs.
-    #[packets(Incoming::MarketPlaceOffers)]
+    /// They arrive before `market_found` and `market_prices`, which have neither the NFTs nor the number of the furni.
+    #[packets(Incoming::MarketPlaceOffers, Incoming::MarketplaceItemStats)]
     fn packet_in(&mut self, packet: &mut PacketIn) {
-        self.marketplace.list_arrives(packet.fields());
-        if let Some(filling) = &mut self.filling {
-            filling.lists += 1;
+        if packet.name == Incoming::MarketPlaceOffers {
+            self.marketplace.list_arrives(packet.fields());
+        } else {
+            self.marketplace.number_arrives(packet.fields());
         }
     }
 
-    /// Only the lists that are kept from the window of the client arrive here.
     fn market_found(&mut self, found: &MarketFound) {
         self.marketplace.found(found);
-        if let Some(filling) = &mut self.filling {
-            filling.lists -= 1;
-        }
     }
 
-    #[packets(Outgoing::GetMarketplaceItemStats, Outgoing::GetMarketplaceOffers)]
-    fn packet_out(&mut self, packet: &mut PacketOut) {
-        if packet.name == Outgoing::GetMarketplaceOffers {
-            if let Some((_, _, name)) = packet.read::<(i32, i32, String)>() {
-                self.marketplace.search_leaves(name);
-            }
-        } else if let Some((place, id)) = packet.read::<(i32, i32)>()
-            && self.marketplace.number_leaves(Number { on_wall: place == ON_WALL, id })
-        {
-            packet.cancel();
-        }
+    fn room_left(&mut self, _: &RoomLeft) {
+        self.counts.clear();
     }
 
     fn web_page(&mut self, page: &WebPage) {
@@ -162,17 +140,13 @@ impl Events for FurniPrice {
         if self.page.is_some() {
             // The client gets its own list of pages right after this one.
             Clock.after(SETTLE, Self::open_page);
-        } else if self.wanted.take().is_some() {
+        } else if std::mem::take(&mut self.is_market_wanted) {
             Chat.notice("The marketplace was not found in the shop");
         }
     }
 
     fn shop_offers(&mut self, shop: &ShopOffers) {
         self.read_page(shop);
-        if self.page == Some(shop.page) && self.wanted.is_some() {
-            // The client gets the same page right after this one, and then shows all the offers.
-            Clock.after(SETTLE, Self::show_wanted);
-        }
     }
 }
 
@@ -188,13 +162,24 @@ impl FurniPrice {
         let since = known.filter(|known| !known.is_answered).map_or(now, |known| known.since);
         let found = known.and_then(|known| known.found.clone());
         self.prices.insert(code.to_owned(), Quote { since, asked: now, is_answered: false, found });
-        self.marketplace.prices_are_asked(code);
         Market.ask_prices(code);
     }
 
-    /// Opens the marketplace with the offers of a furni.
-    fn open_market(&mut self, name: &str) {
-        self.wanted = Some(name.to_owned());
+    fn count(&mut self, class: &FurniClass) -> usize {
+        let now = Clock.seconds();
+        match self.counts.get(&class.code) {
+            // The more there are, the longer it lasts.
+            Some((counted, count)) if now - counted < COUNTED + (*count / 20) as i64 => *count,
+            _ => {
+                let count = class.in_room().len();
+                self.counts.insert(class.code.clone(), (now, count));
+                count
+            }
+        }
+    }
+
+    fn open_market(&mut self) {
+        self.is_market_wanted = true;
         if self.page.is_some() {
             self.open_page();
         } else {
@@ -204,42 +189,11 @@ impl FurniPrice {
     }
 
     fn open_page(&mut self) {
-        if let Some(page) = self.page.filter(|_| self.wanted.is_some()) {
-            Shop.ask_offers(page);
+        if let Some(page) = self.page
+            && std::mem::take(&mut self.is_market_wanted)
+        {
             Shop.open(page);
-            // When the shop does not say that the page is there, it is tried all the same.
-            self.filling_clock.after(LIST_WAIT, Self::show_wanted);
         }
-    }
-
-    fn show_wanted(&mut self) {
-        if let Some(name) = self.wanted.take() {
-            self.filling = Some(Filling { name, tries: 0, lists: 0 });
-            self.fill();
-        }
-    }
-
-    /// Asks for the list that the window has to show, and looks later whether it is there.
-    fn fill(&mut self) {
-        let Some(filling) = &mut self.filling else { return };
-        filling.tries += 1;
-        filling.lists = 0;
-        // The client keeps the answer to a plugin from its window. The hotel is told no price here, so for the client the answer is to
-        // another search than this one, and it shows it.
-        Market.ask(&MarketSearch { least: Some(-1), ..MarketSearch::named(&filling.name) });
-        self.filling_clock.after(LIST_WAIT, Self::check_filled);
-    }
-
-    fn check_filled(&mut self) {
-        let Some(filling) = &self.filling else { return };
-        if filling.lists <= 0 && filling.tries < LIST_TRIES && Page::Catalog.is_open() {
-            self.fill();
-            return;
-        }
-        if filling.lists <= 0 && Page::Catalog.is_open() {
-            Chat.notice("The marketplace does not answer");
-        }
-        self.filling = None;
     }
 
     /// Whether it is time to ask for what a furni costs: always, or for a while after the player presses the button.
@@ -268,7 +222,7 @@ impl FurniPrice {
         let other = self.nfts.other_version(class);
         let (normal, nft) = if is_nft(&class.code) { (other.as_ref(), Some(class)) } else { (Some(class), other.as_ref()) };
         let mut table = Table::default();
-        table.line("In this room", class.in_room().len().to_string());
+        table.line("In this room", self.count(class).to_string());
         let may_ask = self.may_ask(&class.code);
         if may_ask {
             self.look_for(normal, nft);
@@ -307,20 +261,12 @@ impl FurniPrice {
             }
         }
         if market_button(ui) {
-            self.open_market(&class.name);
-        }
-        if let Some(nft) = nft.filter(|nft| self.nfts.is_outside(&nft.code))
-            && secure_button(ui)
-        {
-            Web.open(page_of(&nft.code));
+            self.open_market();
         }
     }
 
-    /// Looks for both versions in the list of the marketplace, but not while its window waits for the same list.
+    /// Looks for both versions in the list of the marketplace.
     fn look_for(&mut self, normal: Option<&FurniClass>, nft: Option<&FurniClass>) {
-        if self.filling.is_some() || self.wanted.is_some() {
-            return;
-        }
         if let Some(nft) = nft {
             self.marketplace.look_for(nft, normal);
         }
@@ -335,8 +281,7 @@ impl FurniPrice {
         if may_ask {
             self.ask(&class.code);
         }
-        let average = self.marketplace.averages.get(&class.code).copied();
-        add_market(table, self.prices.get(&class.code), average);
+        add_market(table, self.prices.get(&class.code), self.marketplace.in_list(&class.code));
         self.add_shop(table, class);
     }
 
@@ -385,20 +330,29 @@ impl FurniPrice {
     }
 }
 
-/// The rows of what the marketplace says. The average of its list goes first: it is the one that the player sees there.
-fn add_market(table: &mut Table, quote: Option<&Quote>, listed: Option<i32>) {
+/// The rows of what the marketplace says. The average of its list goes first: it is the one that the player sees there. The list has it
+/// all for the posters too, for which the hotel is not asked in clients of 1.7.0 and before.
+fn add_market(table: &mut Table, quote: Option<&Quote>, in_list: InList) {
     let Some(quote) = quote else { return };
+    let listed = if let InList::Found(listed) = in_list { Some(listed) } else { None };
     let Some(found) = &quote.found else {
-        let is_late = Clock.seconds() - quote.since >= PATIENCE;
-        for label in ["Average price", "Lowest price", "For sale"] {
-            table.line(label, if is_late { NOTHING } else { WAITING });
+        if let Some(listed) = listed {
+            table.line("Average price", credits(listed.average));
+            table.line("Lowest price", credits(listed.price));
+            table.line("For sale", listed.count.to_string());
+            return;
         }
-        if is_late {
+        let is_late = Clock.seconds() - quote.since >= PATIENCE;
+        let is_over = is_late || in_list == InList::Nobody;
+        for label in ["Average price", "Lowest price", "For sale"] {
+            table.line(label, if is_over { NOTHING } else { WAITING });
+        }
+        if is_late && in_list != InList::Nobody {
             table.note("The marketplace does not answer");
         }
         return;
     };
-    let average = listed.filter(|average| *average > 0).unwrap_or(found.average);
+    let average = listed.map(|listed| listed.average).filter(|average| *average > 0).unwrap_or(found.average);
     match average_of_days(&found.days).filter(|_| average <= 0) {
         Some((average, days)) => table.line(format!("Average, {days} days"), credits(average)),
         None => table.line("Average price", credits(average)),

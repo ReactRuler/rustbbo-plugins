@@ -1,6 +1,6 @@
 [package]
 name = "furni-price"
-version = "1.4.2"
+version = "1.5.0"
 edition = "2024"
 authors = ["-Habbito"]
 publish = false
@@ -21,15 +21,15 @@ fi = "Huonekalujen hinnat"
 tr = "Mobi fiyatı"
 
 [package.metadata.plugin.description]
-en = "Shows what the furni you click costs in the marketplace, and opens the marketplace on it"
-es = "Muestra lo que cuesta en el Mercadillo el furni en el que haces clic, y abre el Mercadillo con él"
-de = "Zeigt, was das angeklickte Möbelstück auf dem Flohmarkt kostet, und öffnet den Flohmarkt damit"
-fr = "Montre ce que coûte au Marché le mobi sur lequel tu cliques, et ouvre le Marché dessus"
-it = "Mostra quanto costa nel Mercatino il furni su cui clicchi, e apre il Mercatino su di esso"
-pt = "Mostra quanto custa na Feira Livre o mobi em que você clica, e abre a Feira Livre nele"
-nl = "Laat zien wat de meubi waarop je klikt op de Marktplaats kost, en opent de Marktplaats ermee"
-fi = "Näyttää, mitä napsauttamasi huonekalu maksaa Kirpparilla, ja avaa Kirpparin sen kohdalta"
-tr = "Tıkladığın mobinin Pazar Yeri'ndeki fiyatını gösterir ve Pazar Yeri'ni onunla açar"
+en = "Shows what the furni you click costs in the marketplace, in the shop and as an NFT"
+es = "Muestra lo que cuesta el furni en el que haces clic en el Mercadillo, en la tienda y como NFT"
+de = "Zeigt, was das angeklickte Möbelstück auf dem Flohmarkt, im Shop und als NFT kostet"
+fr = "Montre ce que coûte le mobi sur lequel tu cliques au Marché, en boutique et en NFT"
+it = "Mostra quanto costa il furni su cui clicchi nel Mercatino, nel negozio e come NFT"
+pt = "Mostra quanto custa o mobi em que você clica na Feira Livre, na loja e como NFT"
+nl = "Laat zien wat de meubi waarop je klikt kost op de Marktplaats, in de winkel en als NFT"
+fi = "Näyttää, mitä napsauttamasi huonekalu maksaa Kirpparilla, kaupassa ja NFT:nä"
+tr = "Tıkladığın mobinin Pazar Yeri'ndeki, mağazadaki ve NFT olarak fiyatını gösterir"
 
 [package.metadata.plugin.details]
 en = """
@@ -40,9 +40,9 @@ Click a furni of the room, and its information also says:
 - what it costs in the shop, once you let it read the prices of the shop
 - for an NFT, its price in emeralds, in dollars on Immutable, and in credits by what a gold bar costs in your hotel
 
-A button opens the marketplace with the offers of that furni. The plugin never buys or sells anything.
+A button opens the marketplace. The plugin never buys or sells anything.
 
-You can fold the prices, and in the settings choose to ask for them with a button instead of automatically. Another button opens the NFT on SecureHabbo in your browser, after asking you."""
+You can fold the prices, and in the settings choose to ask for them with a button instead of automatically."""
 es = """
 Haz clic en un furni de la sala y su información también dirá:
 - su precio medio de los últimos días
@@ -51,9 +51,9 @@ Haz clic en un furni de la sala y su información también dirá:
 - lo que cuesta en la tienda, cuando le dejes leer los precios de la tienda
 - si es un NFT, su precio en esmeraldas, en dólares en Immutable y en créditos según lo que cueste un lingote en tu hotel
 
-Un botón abre el Mercadillo con las ofertas de ese furni. El plugin nunca compra ni vende nada.
+Un botón abre el Mercadillo. El plugin nunca compra ni vende nada.
 
-Puedes ocultar los precios y, en los ajustes, elegir pedirlos con un botón en vez de automáticamente. Otro botón abre el NFT en SecureHabbo en tu navegador, después de preguntarte."""
+Puedes ocultar los precios y, en los ajustes, elegir pedirlos con un botón en vez de automáticamente."""
 de = """
 Klicke auf ein Möbelstück im Raum, und seine Info zeigt auch:
 - den Durchschnittspreis der letzten Tage
@@ -62,9 +62,9 @@ Klicke auf ein Möbelstück im Raum, und seine Info zeigt auch:
 - was es im Shop kostet, sobald du die Shop-Preise einlesen lässt
 - bei einem NFT den Preis in Smaragden, in Dollar auf Immutable und in Talern, je nachdem, was ein Goldbarren in deinem Hotel kostet
 
-Ein Knopf öffnet den Flohmarkt mit den Angeboten dafür. Das Plugin kauft und verkauft nie etwas.
+Ein Knopf öffnet den Flohmarkt. Das Plugin kauft und verkauft nie etwas.
 
-Du kannst die Preise ausblenden und in den Einstellungen wählen, sie per Knopf statt automatisch abzurufen. Ein weiterer Knopf öffnet das NFT auf SecureHabbo in deinem Browser, nachdem du gefragt wurdest."""
+Du kannst die Preise ausblenden und in den Einstellungen wählen, sie per Knopf statt automatisch abzurufen."""
 fr = """
 Clique sur un mobi de l'appart, et ses infos disent aussi :
 - son prix moyen des derniers jours
@@ -73,9 +73,9 @@ Clique sur un mobi de l'appart, et ses infos disent aussi :
 - son prix en boutique, une fois que tu le laisses lire les prix de la boutique
 - pour un NFT, son prix en émeraudes, en dollars sur Immutable et en crédits selon le prix d'un lingot dans ton hôtel
 
-Un bouton ouvre le Marché avec les offres de ce mobi. Le plugin n'achète et ne vend jamais rien.
+Un bouton ouvre le Marché. Le plugin n'achète et ne vend jamais rien.
 
-Tu peux masquer les prix et, dans les réglages, choisir de les demander avec un bouton plutôt qu'automatiquement. Un autre bouton ouvre le NFT sur SecureHabbo dans ton navigateur, après t'avoir demandé."""
+Tu peux masquer les prix et, dans les réglages, choisir de les demander avec un bouton plutôt qu'automatiquement."""
 it = """
 Clicca su un furni della stanza, e le sue informazioni dicono anche:
 - il prezzo medio degli ultimi giorni
@@ -84,9 +84,9 @@ Clicca su un furni della stanza, e le sue informazioni dicono anche:
 - quanto costa nel negozio, dopo che gli fai leggere i prezzi del negozio
 - per un NFT, il prezzo in smeraldi, in dollari su Immutable e in crediti secondo quanto costa un lingotto nel tuo hotel
 
-Un pulsante apre il Mercatino con le offerte di quel furni. Il plugin non compra e non vende mai niente.
+Un pulsante apre il Mercatino. Il plugin non compra e non vende mai niente.
 
-Puoi nascondere i prezzi e, nelle impostazioni, scegliere di chiederli con un pulsante invece che automaticamente. Un altro pulsante apre l'NFT su SecureHabbo nel tuo browser, dopo avertelo chiesto."""
+Puoi nascondere i prezzi e, nelle impostazioni, scegliere di chiederli con un pulsante invece che automaticamente."""
 pt = """
 Clique em um mobi do quarto, e as informações dele também dizem:
 - o preço médio dos últimos dias
@@ -95,9 +95,9 @@ Clique em um mobi do quarto, e as informações dele também dizem:
 - quanto custa na loja, depois que você o deixa ler os preços da loja
 - se for um NFT, o preço em esmeraldas, em dólares na Immutable e em moedas conforme o preço de uma barra de ouro no seu hotel
 
-Um botão abre a Feira Livre com as ofertas desse mobi. O plugin nunca compra nem vende nada.
+Um botão abre a Feira Livre. O plugin nunca compra nem vende nada.
 
-Você pode ocultar os preços e, nas configurações, escolher pedi-los com um botão em vez de automaticamente. Outro botão abre o NFT no SecureHabbo no seu navegador, depois de perguntar."""
+Você pode ocultar os preços e, nas configurações, escolher pedi-los com um botão em vez de automaticamente."""
 nl = """
 Klik op een meubi in de kamer, en de info zegt ook:
 - de gemiddelde prijs van de laatste dagen
@@ -106,9 +106,9 @@ Klik op een meubi in de kamer, en de info zegt ook:
 - wat hij in de winkel kost, zodra je de winkelprijzen laat lezen
 - bij een NFT de prijs in smaragden, in dollars op Immutable en in credits, naar wat een goudstaaf in jouw hotel kost
 
-Een knop opent de Marktplaats met de aanbiedingen van die meubi. De plugin koopt of verkoopt nooit iets.
+Een knop opent de Marktplaats. De plugin koopt of verkoopt nooit iets.
 
-Je kunt de prijzen verbergen en in de instellingen kiezen om ze met een knop op te vragen in plaats van automatisch. Een andere knop opent de NFT op SecureHabbo in je browser, nadat het je gevraagd is."""
+Je kunt de prijzen verbergen en in de instellingen kiezen om ze met een knop op te vragen in plaats van automatisch."""
 fi = """
 Napsauta huoneessa olevaa huonekalua, niin sen tiedoissa näkyy myös:
 - viime päivien keskihinta
@@ -117,9 +117,9 @@ Napsauta huoneessa olevaa huonekalua, niin sen tiedoissa näkyy myös:
 - hinta kaupassa, kun annat ohjelman lukea kaupan hinnat
 - NFT:stä hinta smaragdeina, dollareina Immutablessa ja kolikkoina sen mukaan, mitä kultaharkko maksaa hotellissasi
 
-Painike avaa Kirpparin kyseisen huonekalun tarjouksilla. Ohjelma ei koskaan osta eikä myy mitään.
+Painike avaa Kirpparin. Ohjelma ei koskaan osta eikä myy mitään.
 
-Voit piilottaa hinnat ja valita asetuksissa, että ne haetaan painikkeella eikä automaattisesti. Toinen painike avaa NFT:n SecureHabbossa selaimessasi, kun olet hyväksynyt sen."""
+Voit piilottaa hinnat ja valita asetuksissa, että ne haetaan painikkeella eikä automaattisesti."""
 tr = """
 Odadaki bir mobiye tıkla, bilgilerinde şunlar da yazar:
 - son günlerdeki ortalama fiyatı
@@ -128,9 +128,9 @@ Odadaki bir mobiye tıkla, bilgilerinde şunlar da yazar:
 - mağaza fiyatlarını okumasına izin verince mağazadaki fiyatı
 - NFT ise zümrüt olarak, Immutable'da dolar olarak ve otelindeki altın külçe fiyatına göre kredi olarak fiyatı
 
-Bir düğme Pazar Yeri'ni o mobinin teklifleriyle açar. Eklenti asla bir şey satın almaz veya satmaz.
+Bir düğme Pazar Yeri'ni açar. Eklenti asla bir şey satın almaz veya satmaz.
 
-Fiyatları gizleyebilir ve ayarlarda onları otomatik yerine bir düğmeyle istemeyi seçebilirsin. Başka bir düğme, sana sorduktan sonra NFT'yi tarayıcında SecureHabbo'da açar."""
+Fiyatları gizleyebilir ve ayarlarda onları otomatik yerine bir düğmeyle istemeyi seçebilirsin."""
 
 [package.metadata.plugin.permissions.shop]
 en = "To ask what a furni costs in the marketplace, and to read the prices of the shop when you press its button"
@@ -144,15 +144,15 @@ fi = "Kysyäkseen huonekalun hintaa Kirpparilta ja lukeakseen kaupan hinnat, kun
 tr = "Pazar Yeri'nde bir mobinin fiyatını sormak ve sen isteyince mağaza fiyatlarını okumak için"
 
 [package.metadata.plugin.permissions.packets]
-en = "To read what NFTs cost in emeralds. It reads only the marketplace searches, their offers and the numbers of furni"
-es = "Para leer lo que cuestan los NFT en esmeraldas. Solo lee las búsquedas del Mercadillo, sus ofertas y números de furnis"
-de = "Um Smaragd-Preise von NFTs zu lesen. Es liest nur Suchen im Flohmarkt, deren Angebote und die Nummern der Möbel"
-fr = "Pour lire le prix des NFT en émeraudes. Il ne lit que les recherches du Marché, leurs offres et les numéros des mobis"
-it = "Per leggere i prezzi degli NFT in smeraldi. Legge solo le ricerche del Mercatino, le offerte e i numeri dei furni"
-pt = "Para ler o preço dos NFTs em esmeraldas. Só lê as buscas da Feira Livre, as ofertas e os números dos mobis"
-nl = "Om smaragdprijzen van NFT's te lezen. Hij leest alleen zoekopdrachten op de Marktplaats, hun aanbod en meubinummers"
-fi = "Lukeakseen NFT:iden smaragdihinnat. Se lukee vain Kirpparin haut, niiden tarjoukset ja huonekalujen numerot"
-tr = "NFT'lerin zümrüt fiyatını okumak için. Yalnızca Pazar Yeri aramalarını, tekliflerini ve mobi numaralarını okur"
+en = "To read what NFTs cost in emeralds. It reads only the offers and the prices that the marketplace answers"
+es = "Para leer lo que cuestan los NFT en esmeraldas. Solo lee las ofertas y los precios que responde el Mercadillo"
+de = "Um Smaragd-Preise von NFTs zu lesen. Es liest nur die Angebote und Preise, die der Flohmarkt schickt"
+fr = "Pour lire le prix des NFT en émeraudes. Il ne lit que les offres et les prix que répond le Marché"
+it = "Per leggere i prezzi degli NFT in smeraldi. Legge solo le offerte e i prezzi che risponde il Mercatino"
+pt = "Para ler o preço dos NFTs em esmeraldas. Só lê as ofertas e os preços que a Feira Livre responde"
+nl = "Om smaragdprijzen van NFT's te lezen. Hij leest alleen het aanbod en de prijzen die de Marktplaats stuurt"
+fi = "Lukeakseen NFT:iden smaragdihinnat. Se lukee vain Kirpparin lähettämät tarjoukset ja hinnat"
+tr = "NFT'lerin zümrüt fiyatını okumak için. Yalnızca Pazar Yeri'nin gönderdiği teklifleri ve fiyatları okur"
 
 [package.metadata.plugin.permissions.web]
 hosts = ["api.immutable.com"]

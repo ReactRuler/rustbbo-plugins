@@ -8,14 +8,14 @@ use plugins::prelude::*;
 use crate::FurniPrice;
 
 /// The wait between two pages, not to ask for them faster than somebody who looks through the shop.
-const PAUSE: Duration = Duration::from_millis(400);
+const PAUSE: Duration = Duration::from_millis(600);
 /// How long to wait for a page.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// So many pages in a row without an answer end it.
 const MOST_SILENT: u32 = 3;
 /// The prices are saved in so many files, to open only a small one for each furni.
 const FILES: usize = 32;
-const SAVE_PAUSE: Duration = Duration::from_millis(100);
+const SAVE_PAUSE: Duration = Duration::from_millis(400);
 /// After so many seconds the prices may have changed: two weeks.
 const OLD: i64 = 14 * 24 * 60 * 60;
 pub const QUESTION: &str = "Read the prices of the whole shop? It takes some minutes, and you can go on playing.";

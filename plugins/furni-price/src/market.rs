@@ -1,5 +1,7 @@
 //! Finds the marketplace among the pages of the shop, which only have a name and no word of what they are.
 
+use std::collections::HashSet;
+
 use plugins::prelude::*;
 
 /// How the hotel calls the marketplace, in its language.
@@ -36,11 +38,13 @@ fn first_word(name: &str) -> Option<String> {
 
 /// The page with everybody's offers: one called as the marketplace, or the first one inside of it that is not of what the player sells.
 pub fn page_of_offers(pages: &[ShopPage], words: &Words) -> Option<i32> {
-    let is_folder = |page: &ShopPage| pages.iter().any(|other| other.parent == Some(page.id));
+    // A shop has many pages, so each one is only looked at a few times.
+    let folders: HashSet<i32> = pages.iter().filter_map(|page| page.parent).collect();
+    let is_folder_or_end = |page: &&ShopPage| page.offers == 0 || folders.contains(&page.id);
+    let titled: HashSet<i32> = pages.iter().filter(is_folder_or_end).filter(|page| words.is_title(page)).map(|page| page.id).collect();
     // The offers of the marketplace are not of the shop, which says that the page has none.
-    let ends: Vec<&ShopPage> = pages.iter().filter(|page| page.offers == 0 && !words.is_mine(page) && !is_folder(page)).collect();
-    let is_inside = |page: &ShopPage| pages.iter().any(|folder| page.parent == Some(folder.id) && words.is_title(folder));
-    let inside = || ends.iter().filter(|page| is_inside(page));
-    let found = inside().find(|page| words.is_title(page)).or_else(|| inside().next()).or_else(|| ends.iter().find(|page| words.is_title(page)));
-    found.map(|page| page.id)
+    let ends = || pages.iter().filter(|page| page.offers == 0 && !folders.contains(&page.id) && !words.is_mine(page));
+    let inside = || ends().filter(|page| page.parent.is_some_and(|parent| titled.contains(&parent)));
+    let is_titled = |page: &&ShopPage| titled.contains(&page.id);
+    inside().find(is_titled).or_else(|| inside().next()).or_else(|| ends().find(is_titled)).map(|page| page.id)
 }

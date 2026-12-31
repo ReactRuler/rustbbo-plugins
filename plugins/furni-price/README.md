@@ -10,7 +10,7 @@ Click a furni and you read:
 - the lowest price now, and how many are for sale
 - what it costs in the shop, once its prices are read
 - when it has an NFT version: what it costs in emeralds, in dollars on Immutable, and in credits
-- how many like it there are in the room
+- how many like it there are in the room, counted again every few seconds
 
 It is a table: a `-` means that there is no price, and `…` that it is on its way.
 
@@ -18,9 +18,7 @@ It is a table: a `-` means that there is no price, and `…` that it is on its w
 
 In the settings of the plugin, turn off **Get the prices automatically** to have a button instead: **Get prices** asks for the ones of that furni, and **Update prices** asks again. What it has found stays there until then, or until you close the client.
 
-**See in marketplace** opens the shop on the marketplace, with the offers of that furni.
-
-**See on SecureHabbo** is there for an NFT, or for a furni that has one. It opens the page of that NFT in your browser, after asking you. The plugin reads nothing from that page.
+**Open the marketplace** opens the shop on the marketplace. A plugin cannot fill in its search, so write the name of the furni there.
 
 A furni of the wall has the same in its information too, if your client is newer than 1.7.0. In the ones before, which let no plugin add to it, there is a small window: it opens when you select one and closes when you select something else. Put it where you like, and it stays there.
 
@@ -42,12 +40,11 @@ The price in credits is the lowest one of Immutable, or the last sale when nobod
 - The hotel does not tell the shop price of a single furni. **Read prices** goes through all the pages of the shop once, which takes some minutes, and saves them. After two weeks it offers to update them.
 - It never buys or sells anything. Its permissions only ask for prices:
   - `shop`: the marketplace and the shop
-  - `packets`: the prices in emeralds, which `market_found` leaves out. It reads the list of offers for that. An offer only says the number of its furni, so it also reads the number that `Market.ask_prices` sends, and for an NFT it stops that question, because the hotel has no price in credits for it. From the searches it reads the name, to know which one an empty list answers
+  - `packets`: the prices in emeralds, which `market_found` leaves out. It reads the list of offers for that, and the number of each furni in the answer with its prices, because an offer of an NFT only says that number. It reads nothing else, and changes and stops nothing
   - `web`: `api.immutable.com`, to which it only sends the code of the NFT
 - A price in credits is asked for once, and again after two minutes if you look at the furni again. One in emeralds, after five.
-- The hotel may leave a search of the marketplace without an answer when there are several in a row. The plugin waits two seconds between two of them and tries again when there is no answer: three times for a price, and four for the list that **See in marketplace** opens.
-- The marketplace shows the offers of the furni, but its search field stays empty: a plugin cannot write in the windows of the client.
-- The search is by name, so other furni with the same words in their name can be in the list too.
+- The hotel may leave a search of the marketplace without an answer when there are several in a row. The plugin waits two seconds between two of them and tries again when there is no answer, three times at most.
+- The marketplace is searched by name, and other furni can have similar names. The plugin takes only the offers with the code of the furni you clicked, and an NFT is only shown with the furni that has its same code.
 
 ## Languages
 

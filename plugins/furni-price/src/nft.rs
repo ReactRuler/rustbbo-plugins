@@ -1,10 +1,11 @@
 //! The furni that are NFTs, and what they cost in dollars in Immutable, where they are sold outside of the hotel.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use plugins::prelude::*;
 
 use crate::codes::other_code;
+use crate::json;
 use crate::{FurniPrice, PATIENCE};
 
 const MARK: &str = "nft_";
@@ -23,62 +24,37 @@ const COLLECTIONS: [&str; 5] = [
     "0xe06f06a4128373ecc5444881a6a26fc18723487a",
 ];
 
-/// What Immutable answers. The same furni can be in several stacks.
-#[saved]
-struct Stacks {
-    result: Vec<Stack>,
-}
-
-#[saved]
-struct Stack {
-    market: Option<Sales>,
-}
-
-#[saved]
-struct Sales {
-    floor_listing: Option<Listing>,
-    last_trade: Option<Trade>,
-}
-
-#[saved]
-struct Listing {
-    price_details: Option<Money>,
-}
-
-#[saved]
-struct Trade {
-    created_at: String,
-    price_details: Option<Vec<Money>>,
-}
-
-#[saved]
-struct Money {
-    converted_prices: Option<BTreeMap<String, String>>,
-}
-
-impl Money {
-    fn dollars(&self) -> Option<f64> {
-        self.converted_prices.as_ref()?.get("USD")?.parse().ok().filter(|dollars: &f64| dollars.is_finite() && *dollars > 0.0)
-    }
+/// The dollars of a price of Immutable, which says it in several currencies.
+fn dollars_of(price: &[u8]) -> Option<f64> {
+    let dollars: f64 = json::text(json::value(json::value(price, "converted_prices")?, "USD")?)?.parse().ok()?;
+    (dollars.is_finite() && dollars > 0.0).then_some(dollars)
 }
 
 /// What an NFT costs in Immutable, in dollars.
 #[derive(Default, Clone, Copy)]
 pub struct Outside {
-    /// Whether it exists there: some NFTs of the hotel do not.
-    pub is_there: bool,
     pub lowest: Option<f64>,
     /// The last sale, and its day since 1970.
     pub sold: Option<(f64, i64)>,
 }
 
 impl Outside {
-    fn of(stacks: &Stacks) -> Self {
-        let sales = || stacks.result.iter().filter_map(|stack| stack.market.as_ref());
-        let lowest = sales().filter_map(|sales| sales.floor_listing.as_ref()?.price_details.as_ref()?.dollars()).reduce(f64::min);
-        let last = sales().filter_map(|sales| sales.last_trade.as_ref()).max_by(|one, other| one.created_at.cmp(&other.created_at));
-        let sold = last.and_then(|trade| Some((trade.price_details.as_ref()?.first()?.dollars()?, day_of(&trade.created_at)?)));
-        Self { is_there: !stacks.result.is_empty(), lowest, sold }
+    /// What a page of Immutable says. The same furni can be in several stacks.
+    fn of(page: &[u8]) -> Option<Self> {
+        let stacks = json::items(json::value(page, "result")?)?;
+        let mut last: Option<(&str, &[u8])> = None;
+        let mut lowest: Option<f64> = None;
+        for market in stacks.iter().filter_map(|stack| json::value(stack, "market")) {
+            let price = json::value(market, "floor_listing").and_then(|listing| dollars_of(json::value(listing, "price_details")?));
+            lowest = lowest.into_iter().chain(price).reduce(f64::min);
+            let trade = json::value(market, "last_trade").and_then(|trade| Some((json::text(json::value(trade, "created_at")?)?, trade)));
+            last = last.into_iter().chain(trade).max_by_key(|(date, _)| *date);
+        }
+        let sold = last.and_then(|(date, trade)| {
+            let prices = json::items(json::value(trade, "price_details")?)?;
+            Some((dollars_of(prices.first()?)?, day_of(date)?))
+        });
+        Some(Self { lowest, sold })
     }
 }
 
@@ -133,14 +109,9 @@ impl Nfts {
         known.answer.or_else(|| (now - known.asked >= PATIENCE).then_some(None))
     }
 
-    pub fn is_outside(&self, code: &str) -> bool {
-        self.outside.get(code).and_then(|known| known.answer.flatten()).is_some_and(|outside| outside.is_there)
-    }
-
     pub fn page(&mut self, page: &WebPage) {
         if let Some((_, waiting)) = self.outside.iter_mut().find(|(code, _)| address_of(code) == page.address) {
-            let read = if let Answer::Fine(_) = page.answer { page.json::<Stacks>() } else { None };
-            waiting.answer = Some(read.map(|stacks| Outside::of(&stacks)));
+            waiting.answer = Some(if let Answer::Fine(body) = &page.answer { Outside::of(body) } else { None });
         }
     }
 }
@@ -157,30 +128,15 @@ pub fn address_of(code: &str) -> String {
     format!("https://api.immutable.com/v1/chains/imtbl-zkevm-mainnet/search/stacks?page_size=200&sort_by=cheapest_first{collections}&traits={traits}")
 }
 
-/// The page of an NFT in SecureHabbo, which uses the codes of Immutable. It is only opened for the player, and never read.
-pub fn page_of(code: &str) -> String {
-    format!("https://www.securehabbo.com/market/{}", other_code(code).map_or_else(|| code.replace('*', "_"), str::to_owned))
-}
-
 pub fn is_nft(code: &str) -> bool {
     code.starts_with(MARK)
 }
 
-/// The NFT of a furni, such as `nft_throne` for `throne`, or the other way round. When there is none, the only one with the same name,
-/// as long as that name has no other of its kind.
+/// The NFT of a furni, such as `nft_throne` for `throne`, or the other way round. Only by the code: other furni can have the same name,
+/// as the gold bar of 50 credits and an NFT do in some languages.
 fn other_version_of(class: &FurniClass) -> Option<FurniClass> {
     let code = class.code.strip_prefix(MARK).map_or_else(|| format!("{MARK}{}", class.code), str::to_owned);
-    if let Some(other) = Furniture.class_named(&code).filter(|other| other.code == code) {
-        return Some(other);
-    }
-    if class.name.is_empty() {
-        return None;
-    }
-    let name = class.name.to_lowercase();
-    let is_like_it = |other: &FurniClass| other.on_wall == class.on_wall && other.name.to_lowercase() == name;
-    let (nfts, plain): (Vec<_>, Vec<_>) = Furniture.search_classes(&class.name).into_iter().filter(is_like_it).partition(|other| is_nft(&other.code));
-    let (Ok([nft]), Ok([plain])) = (<[FurniClass; 1]>::try_from(nfts), <[FurniClass; 1]>::try_from(plain)) else { return None };
-    Some(if is_nft(&class.code) { plain } else { nft })
+    Furniture.class_named(&code).filter(|other| other.code == code)
 }
 
 pub fn dollars(amount: f64) -> String {

@@ -56,6 +56,16 @@ pub fn nft_offers(mut fields: Fields) -> Option<Vec<NftOffer>> {
     Some(found)
 }
 
+/// The number of the furni in a message with its prices, which are its average, how many are for sale, the days and the price of each one.
+pub fn number_of(mut fields: Fields) -> Option<Number> {
+    fields.take::<(i32, i32, i32)>()?;
+    for _ in 0..fields.take::<i32>()? {
+        fields.take::<(i32, i32, i32)>()?;
+    }
+    let (place, id) = fields.take::<(i32, i32)>()?;
+    Some(Number { on_wall: place == WALL, id })
+}
+
 /// Goes past the state of a furni, which is written in a way of its own for each kind.
 fn skip_state(fields: &mut Fields) -> Option<()> {
     let word = fields.take::<i32>()?;

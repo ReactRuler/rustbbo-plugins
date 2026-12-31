@@ -1,19 +1,18 @@
 //! What the NFTs cost in emeralds in the marketplace of the hotel. Its list of offers is the only place that says it, and the hotel does
 //! not answer when it is searched too often: only one name at a time is looked for, and again when there was no answer.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 use plugins::packets::Fields;
 use plugins::prelude::*;
 
-use crate::PATIENCE;
 use crate::codes::other_code;
 use crate::nft::is_nft;
-use crate::offers::{NftOffer, Number, nft_offers};
+use crate::offers::{NftOffer, Number, nft_offers, number_of};
 
 /// How long a price is good, in seconds.
 const FRESH: i64 = 300;
-/// The least time between two searches, also after one of the player.
+/// The least time between two searches.
 const PAUSE: i64 = 2;
 /// How long to wait for an answer, how many times it is asked for, and how long until it is tried anew after all of them.
 const WAIT: i64 = 4;
@@ -29,6 +28,23 @@ pub enum Emeralds {
     Cost(Option<i32>),
 }
 
+/// What the list of offers says of a furni in credits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Listed {
+    pub price: i32,
+    pub average: i32,
+    pub count: i32,
+}
+
+/// What is known of a furni in the list of offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InList {
+    Coming,
+    Silent,
+    Nobody,
+    Found(Listed),
+}
+
 #[derive(Default)]
 struct Sought {
     name: String,
@@ -36,7 +52,18 @@ struct Sought {
     /// How many times it was asked for since the last answer.
     tries: i64,
     answered: Option<i64>,
-    lowest: Option<i32>,
+    /// The NFTs of the last list, which can be of other furni too: their numbers may arrive later than the list.
+    offers: Vec<NftOffer>,
+}
+
+impl Sought {
+    fn is_answered(&mut self, offers: Vec<NftOffer>) {
+        (self.offers, self.answered, self.tries) = (offers, Some(Clock.seconds()), 0);
+    }
+
+    fn is_silent(&self) -> bool {
+        self.tries >= TRIES && Clock.seconds() - self.asked >= WAIT
+    }
 }
 
 #[derive(Default)]
@@ -45,14 +72,14 @@ pub struct Marketplace {
     sought: HashMap<String, Sought>,
     /// The furni that each NFT is made from, by the codes of both.
     made_from: HashMap<String, String>,
-    /// What the list of offers says that each furni costs on average, by its code. It is the one that the player sees there.
-    pub averages: HashMap<String, i32>,
+    /// What the list says of each furni in credits, by its code.
+    listed: HashMap<String, Listed>,
     /// The number of each furni in this hotel, by its code: the offers of NFTs only say that one.
     numbers: HashMap<String, Number>,
-    /// The furni whose prices are being asked for, in order: that message says their number.
-    leaving: VecDeque<(String, i64)>,
-    /// The searches that have left and have no answer yet, also the ones of the player.
-    searches: VecDeque<(String, i64)>,
+    /// The number in the prices that have just arrived. The event that comes right after them says the code.
+    arrived: Option<Number>,
+    /// The NFTs of the list that has just arrived. The event that comes right after it says what was looked for.
+    list: Option<Vec<NftOffer>>,
     last: i64,
 }
 
@@ -80,76 +107,94 @@ impl Marketplace {
         sought.asked = now;
         sought.tries = if sought.tries >= TRIES { 1 } else { sought.tries + 1 };
         self.last = now;
+        // The answer has its number, which is how the list calls it.
         if is_nft(&class.code) && !self.numbers.contains_key(&class.code) {
-            self.prices_are_asked(&class.code);
             Market.ask_prices(&class.code);
         }
         Market.ask(&MarketSearch::named(&class.name));
     }
 
-    /// The price of an NFT is not good any more.
+    /// The prices of a furni are not good any more.
     pub fn forget(&mut self, code: &str) {
         self.sought.remove(code);
+        self.listed.remove(code);
+    }
+
+    #[cfg(test)]
+    pub fn number(&self, code: &str) -> Option<Number> {
+        self.numbers.get(code).copied()
     }
 
     pub fn cost_of(&self, code: &str) -> Emeralds {
         match self.sought.get(code) {
-            Some(Sought { answered: Some(_), lowest, .. }) => Emeralds::Cost(*lowest),
-            Some(sought) if sought.tries >= TRIES && Clock.seconds() - sought.asked >= WAIT => Emeralds::Silent,
+            Some(Sought { answered: Some(_), offers, .. }) => {
+                Emeralds::Cost(offers.iter().filter(|offer| self.is_of(offer, code)).map(|offer| offer.price).min())
+            }
+            Some(sought) if sought.is_silent() => Emeralds::Silent,
             Some(_) => Emeralds::Coming,
             None => Emeralds::Cost(None),
         }
     }
 
-    /// The prices of a furni are about to be asked for.
-    pub fn prices_are_asked(&mut self, code: &str) {
-        self.leaving.push_back((code.to_owned(), Clock.seconds()));
-    }
-
-    /// The question about the prices of a furni leaves with its number. It says whether the hotel does not have to answer it: for an NFT
-    /// it is only made to know the number.
-    pub fn number_leaves(&mut self, number: Number) -> bool {
-        let now = Clock.seconds();
-        self.leaving.retain(|(_, asked)| now - asked < PATIENCE);
-        let Some((code, _)) = self.leaving.pop_front() else { return false };
-        let is_nft = is_nft(&code);
-        self.numbers.insert(code, number);
-        is_nft
-    }
-
-    /// A search leaves, of this plugin or of the player.
-    pub fn search_leaves(&mut self, name: String) {
-        self.last = Clock.seconds();
-        self.searches.push_back((name, self.last));
-    }
-
-    /// A list of offers arrives, whoever asked for it. It does not say what was looked for, so the NFTs are known by their numbers.
-    pub fn list_arrives(&mut self, fields: Fields) {
-        let now = Clock.seconds();
-        self.searches.retain(|(_, asked)| now - asked < PATIENCE);
-        // When all the searches on their way are for the same name, it is the answer to that one, also when it is empty.
-        let first = self.searches.pop_front().map(|(name, _)| name);
-        let name = first.filter(|first| self.searches.iter().all(|(name, _)| name == first));
-        let Some(offers) = nft_offers(fields) else { return };
-        let found: Vec<(String, Option<i32>)> = self
-            .sought
-            .iter()
-            .filter_map(|(code, sought)| {
-                let lowest = offers.iter().filter(|offer| self.is_of(offer, code)).map(|offer| offer.price).min();
-                (lowest.is_some() || (sought.tries > 0 && name.as_ref() == Some(&sought.name))).then(|| (code.clone(), lowest))
-            })
-            .collect();
-        for (code, lowest) in found {
-            let sought = self.sought.entry(code).or_default();
-            (sought.lowest, sought.answered, sought.tries) = (lowest, Some(now), 0);
+    /// What the list says of a furni in credits. It is found by its code, so the ones with a similar name do not count.
+    pub fn in_list(&self, code: &str) -> InList {
+        if let Some(listed) = self.listed.get(code) {
+            return InList::Found(*listed);
+        }
+        // With an NFT of the same name, one search is for both.
+        let nft = || self.made_from.iter().find(|(_, normal)| *normal == code).and_then(|(nft, _)| self.sought.get(nft));
+        match self.sought.get(code).or_else(nft) {
+            Some(sought) if sought.answered.is_some() => InList::Nobody,
+            Some(sought) if sought.is_silent() => InList::Silent,
+            _ => InList::Coming,
         }
     }
 
+    /// The prices of a furni arrive, whoever asked for them, with its number.
+    pub fn number_arrives(&mut self, fields: Fields) {
+        self.arrived = number_of(fields);
+    }
+
+    /// And then its code, if this plugin asked for them.
+    pub fn code_arrives(&mut self, code: &str) {
+        if let Some(number) = self.arrived.take() {
+            self.numbers.insert(code.to_owned(), number);
+        }
+    }
+
+    /// A list of offers arrives, whoever asked for it. It does not say what was looked for.
+    pub fn list_arrives(&mut self, fields: Fields) {
+        let offers = nft_offers(fields);
+        if let Some(offers) = offers.as_ref().filter(|offers| !offers.is_empty()) {
+            let is_there = |code: &String| offers.iter().any(|offer| self.is_of(offer, code));
+            let codes: Vec<String> = self.sought.keys().filter(|code| is_nft(code) && is_there(code)).cloned().collect();
+            for code in codes {
+                self.sought.entry(code).or_default().is_answered(offers.clone());
+            }
+        }
+        self.list = offers;
+    }
+
+    /// The same list, when this plugin asked for it: now with what was looked for and the furni in credits.
     pub fn found(&mut self, found: &MarketFound) {
-        for offer in &found.offers {
-            // A rare with numbers can be several times in the list.
-            if found.offers.iter().filter(|other| other.class == offer.class).count() == 1 {
-                self.averages.insert(offer.class.clone(), offer.average);
+        let Some(offers) = self.list.take() else { return };
+        let mut codes = Vec::new();
+        for (code, sought) in self.sought.iter_mut().filter(|(_, sought)| sought.name == found.search.name) {
+            sought.is_answered(offers.clone());
+            codes.push(code.clone());
+            codes.extend(self.made_from.get(code).cloned());
+        }
+        for code in codes {
+            // A rare with numbers can be several times in the list: the cheapest one counts, and its average is of no use.
+            let same = || found.offers.iter().filter(|offer| offer.class == code);
+            let is_alone = same().count() == 1;
+            let count = same().map(|offer| offer.count).sum();
+            match same().min_by_key(|offer| offer.price) {
+                Some(offer) => {
+                    let average = if is_alone { offer.average } else { 0 };
+                    self.listed.insert(code, Listed { price: offer.price, average, count });
+                }
+                None => drop(self.listed.remove(&code)),
             }
         }
     }
