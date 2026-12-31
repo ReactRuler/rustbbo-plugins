@@ -39,7 +39,7 @@ struct RefreshButton;
 
 pub fn market_button(ui: &mut Ui) -> bool {
     ui.view(|view: &mut MarketButton| {
-        view.market.text("Open the marketplace");
+        view.market.text("See in marketplace");
         view.market.clicked()
     })
 }

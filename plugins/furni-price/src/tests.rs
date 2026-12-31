@@ -112,6 +112,74 @@ fn the_button_opens_the_marketplace() {
     assert!(client.did(|| Shop.open(40)), "the page is already known");
 }
 
+/// How many times the plugin looked for a furni in the window of the marketplace.
+fn window_searches(client: &Client<FurniPrice>) -> usize {
+    client.done().iter().filter(|done| done.contains("Packets.send(")).count()
+}
+
+/// The window looks for something, and this is what leaves.
+fn window_looks_for(client: &mut Client<FurniPrice>, name: &str) -> String {
+    let mut packet = PacketOut::new(Outgoing::GetMarketplaceOffers, Vec::new());
+    packet.write((-1, -1, name, 3, true, 0));
+    let sent = client.happens(packet);
+    assert!(!sent.is_cancelled());
+    let (least, most, name, order, is_together, kind) = sent.read::<(i32, i32, String, i32, bool, i32)>().expect("a search");
+    assert_eq!((least, most, order, is_together, kind), (-1, -1, 3, true, 0));
+    name
+}
+
+/// The marketplace is known and open, and the button of the lamp has been pressed.
+fn with_the_button_pressed() -> (Client<FurniPrice>, String) {
+    let mut client = with_a_lamp();
+    let name = client.room_has(LAMP).class.name;
+    client.happens(ShopPages { pages: vec![page(40, "Marketplace", None, 0)] });
+    client.wait(Duration::from_secs(1));
+    client.when(|| Page::Catalog.is_open(), true);
+    assert_eq!(window_looks_for(&mut client, ""), "", "nobody has pressed the button");
+    client.forget();
+    client.open_on(FurniPrice::OF_FURNI, LAMP).click("market");
+    assert!(client.did(|| Shop.open(40)));
+    (client, name)
+}
+
+#[test]
+fn the_window_opens_with_the_offers_of_the_furni() {
+    let (mut client, name) = with_the_button_pressed();
+    assert_eq!(window_looks_for(&mut client, "throne"), "throne", "the player looks for something else");
+    assert_eq!(window_looks_for(&mut client, ""), name);
+    assert_eq!(window_looks_for(&mut client, ""), "", "only the first time");
+    list_of_the_player_arrives(&mut client, &[]);
+    client.wait(Duration::from_secs(20));
+    assert_eq!(window_searches(&client), 0, "the list is in the window");
+    assert!(!client.did(|| Chat.notice("The marketplace does not answer")));
+}
+
+#[test]
+fn a_window_that_looks_for_nothing_gets_the_offers_too() {
+    let (mut client, name) = with_the_button_pressed();
+    client.wait(Duration::from_secs(3));
+    assert!(client.did(|| Outgoing::GetMarketplaceOffers.send((-1, -1, &*name, 3, true, 0))), "{:?}", client.done());
+    list_of_the_player_arrives(&mut client, &[]);
+    client.wait(Duration::from_secs(20));
+    assert_eq!(window_searches(&client), 1);
+    assert!(!client.did(|| Chat.notice("The marketplace does not answer")));
+}
+
+#[test]
+fn a_marketplace_that_does_not_answer_is_asked_once_more() {
+    let (mut client, name) = with_the_button_pressed();
+    window_looks_for(&mut client, "");
+    list_arrives(&mut client, &name, vec![], &[]);
+    client.wait(Duration::from_secs(20));
+    assert_eq!(window_searches(&client), 1, "the list was for the plugin, and not for the window");
+    assert!(client.did(|| Chat.notice("The marketplace does not answer")));
+
+    let (mut client, _) = with_the_button_pressed();
+    client.when(|| Page::Catalog.is_open(), false);
+    client.wait(Duration::from_secs(20));
+    assert_eq!(window_searches(&client), 0, "the player has closed the shop");
+}
+
 #[test]
 fn a_shop_without_marketplace_says_so() {
     let mut client = with_a_lamp();
@@ -169,14 +237,14 @@ fn it_speaks_spanish() {
     client.open_on(FurniPrice::OF_FURNI, LAMP);
     client.happens(prices(LAMP, 28, 1, 7));
     let mut window = client.open_on(FurniPrice::OF_FURNI, LAMP);
-    for text in ["Precio medio", "28 créditos", "1 crédito", "Abrir el Mercadillo"] {
+    for text in ["Precio medio", "28 créditos", "1 crédito", "Ver en el Mercadillo"] {
         assert!(window.shows(text), "{text} is not in {}", window.story());
     }
 }
 
 #[test]
 fn every_language_has_every_text() {
-    let english = ["Average price", "Lowest price", "For sale", "In this room", "28 credits", "Open the marketplace"];
+    let english = ["Average price", "Lowest price", "For sale", "In this room", "28 credits", "See in marketplace"];
     let alone = ["In the shop", "Read prices", "Average price", "Lowest price"];
     for language in ["es", "de", "fr", "it", "pt", "nl", "fi", "tr"] {
         let mut client = in_a_hotel();

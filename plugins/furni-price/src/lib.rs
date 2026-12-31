@@ -36,6 +36,20 @@ const REQUEST_PAUSE: i64 = 4;
 /// How long a count of the furni of the room is good, in seconds. The client gives all of them each time, which is a lot of work in a room
 /// with hundreds of the same one.
 const COUNTED: i64 = 10;
+/// How long the window of the marketplace has to get the list of the furni, before it is looked for once more.
+const LIST_WAIT: Duration = Duration::from_millis(2500);
+/// The order of the search in the window: what sells most goes first.
+const MOST_SOLD: i32 = 3;
+const ANY_PRICE: i32 = -1;
+
+/// The furni that the player wants to see in the window of the marketplace.
+struct Showing {
+    name: String,
+    /// The search of the window has left with its name.
+    is_sent: bool,
+    /// How many lists have arrived in that window since then.
+    lists: i32,
+}
 
 /// What the marketplace says of a kind of furni.
 struct Quote {
@@ -57,6 +71,10 @@ struct FurniPrice {
     /// The player wants to see that page, once it is known.
     #[skip]
     is_market_wanted: bool,
+    #[skip]
+    showing: Option<Showing>,
+    #[skip]
+    showing_clock: Timer,
     /// How many of each furni there are in the room and when they were counted, by their code.
     #[skip]
     counts: HashMap<String, (i64, usize)>,
@@ -111,6 +129,7 @@ impl Events for FurniPrice {
     fn packet_in(&mut self, packet: &mut PacketIn) {
         if packet.name == Incoming::MarketPlaceOffers {
             self.marketplace.list_arrives(packet.fields());
+            self.count_list(1);
         } else {
             self.marketplace.number_arrives(packet.fields());
         }
@@ -118,6 +137,23 @@ impl Events for FurniPrice {
 
     fn market_found(&mut self, found: &MarketFound) {
         self.marketplace.found(found);
+        // This one was not for the window.
+        self.count_list(-1);
+    }
+
+    /// The window of the marketplace begins with a search without a name. After the button, that search is the one of the furni.
+    #[packets(Outgoing::GetMarketplaceOffers)]
+    fn packet_out(&mut self, packet: &mut PacketOut) {
+        if self.is_market_wanted {
+            return;
+        }
+        if let Some(showing) = self.showing.as_mut().filter(|showing| !showing.is_sent)
+            && let Some((least, most, name, order, is_together, kind)) = packet.read::<(i32, i32, String, i32, bool, i32)>()
+            && name.is_empty()
+        {
+            showing.is_sent = true;
+            packet.write((least, most, &*showing.name, order, is_together, kind));
+        }
     }
 
     fn room_left(&mut self, _: &RoomLeft) {
@@ -140,7 +176,9 @@ impl Events for FurniPrice {
         if self.page.is_some() {
             // The client gets its own list of pages right after this one.
             Clock.after(SETTLE, Self::open_page);
+            self.showing_clock.after(SETTLE + LIST_WAIT, Self::search_in_window);
         } else if std::mem::take(&mut self.is_market_wanted) {
+            self.showing = None;
             Chat.notice("The marketplace was not found in the shop");
         }
     }
@@ -178,10 +216,13 @@ impl FurniPrice {
         }
     }
 
-    fn open_market(&mut self) {
+    /// Opens the marketplace with the offers of a furni.
+    fn open_market(&mut self, name: &str) {
         self.is_market_wanted = true;
+        self.showing = Some(Showing { name: name.to_owned(), is_sent: false, lists: 0 });
         if self.page.is_some() {
             self.open_page();
+            self.showing_clock.after(LIST_WAIT, Self::search_in_window);
         } else {
             Page::Catalog.open();
             Shop.ask_pages();
@@ -193,6 +234,31 @@ impl FurniPrice {
             && std::mem::take(&mut self.is_market_wanted)
         {
             Shop.open(page);
+        }
+    }
+
+    fn count_list(&mut self, more: i32) {
+        if let Some(showing) = self.showing.as_mut().filter(|showing| showing.is_sent) {
+            showing.lists += more;
+        }
+    }
+
+    /// The window has no list of the furni yet: the hotel did not answer, or the page was open already and looked for nothing. It is
+    /// looked for once, as the window does, and the client shows the answer there because this plugin does not wait for it.
+    fn search_in_window(&mut self) {
+        let Some(showing) = self.showing.as_mut().filter(|showing| showing.lists <= 0 && Page::Catalog.is_open()) else {
+            self.showing = None;
+            return;
+        };
+        (showing.is_sent, showing.lists) = (true, 0);
+        // Furni with a number of their own go together, and there are NFTs too.
+        Outgoing::GetMarketplaceOffers.send((ANY_PRICE, ANY_PRICE, &*showing.name, MOST_SOLD, true, 0));
+        self.showing_clock.after(LIST_WAIT, Self::end_showing);
+    }
+
+    fn end_showing(&mut self) {
+        if self.showing.take().is_some_and(|showing| showing.lists <= 0) && Page::Catalog.is_open() {
+            Chat.notice("The marketplace does not answer");
         }
     }
 
@@ -261,7 +327,7 @@ impl FurniPrice {
             }
         }
         if market_button(ui) {
-            self.open_market();
+            self.open_market(&class.name);
         }
         if let Some(nft) = nft.filter(|nft| self.nfts.is_outside(&nft.code))
             && secure_button(ui)
@@ -270,8 +336,11 @@ impl FurniPrice {
         }
     }
 
-    /// Looks for both versions in the list of the marketplace.
+    /// Looks for both versions in the list of the marketplace, but not while its window waits for one.
     fn look_for(&mut self, normal: Option<&FurniClass>, nft: Option<&FurniClass>) {
+        if self.showing.is_some() {
+            return;
+        }
         if let Some(nft) = nft {
             self.marketplace.look_for(nft, normal);
         }

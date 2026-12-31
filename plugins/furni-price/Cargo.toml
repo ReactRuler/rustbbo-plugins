@@ -1,6 +1,6 @@
 [package]
 name = "furni-price"
-version = "1.5.1"
+version = "1.6.0"
 edition = "2024"
 authors = ["-Habbito"]
 publish = false
@@ -144,15 +144,15 @@ fi = "Kysyäkseen huonekalun hintaa Kirpparilta ja lukeakseen kaupan hinnat, kun
 tr = "Pazar Yeri'nde bir mobinin fiyatını sormak ve sen isteyince mağaza fiyatlarını okumak için"
 
 [package.metadata.plugin.permissions.packets]
-en = "To read what NFTs cost in emeralds. It reads only the offers and the prices that the marketplace answers"
-es = "Para leer lo que cuestan los NFT en esmeraldas. Solo lee las ofertas y los precios que responde el Mercadillo"
-de = "Um Smaragd-Preise von NFTs zu lesen. Es liest nur die Angebote und Preise, die der Flohmarkt schickt"
-fr = "Pour lire le prix des NFT en émeraudes. Il ne lit que les offres et les prix que répond le Marché"
-it = "Per leggere i prezzi degli NFT in smeraldi. Legge solo le offerte e i prezzi che risponde il Mercatino"
-pt = "Para ler o preço dos NFTs em esmeraldas. Só lê as ofertas e os preços que a Feira Livre responde"
-nl = "Om smaragdprijzen van NFT's te lezen. Hij leest alleen het aanbod en de prijzen die de Marktplaats stuurt"
-fi = "Lukeakseen NFT:iden smaragdihinnat. Se lukee vain Kirpparin lähettämät tarjoukset ja hinnat"
-tr = "NFT'lerin zümrüt fiyatını okumak için. Yalnızca Pazar Yeri'nin gönderdiği teklifleri ve fiyatları okur"
+en = "To read what NFTs cost in emeralds, and to show the offers of a furni in the window of the marketplace"
+es = "Para leer lo que cuestan los NFT en esmeraldas y mostrar las ofertas de un furni en la ventana del Mercadillo"
+de = "Um Smaragd-Preise von NFTs zu lesen und die Angebote eines Möbels im Fenster des Flohmarkts zu zeigen"
+fr = "Pour lire le prix des NFT en émeraudes et montrer les offres d'un mobi dans la fenêtre du Marché"
+it = "Per leggere i prezzi degli NFT in smeraldi e mostrare le offerte di un furni nella finestra del Mercatino"
+pt = "Para ler o preço dos NFTs em esmeraldas e mostrar as ofertas de um mobi na janela da Feira Livre"
+nl = "Om smaragdprijzen van NFT's te lezen en het aanbod van een meubi in het venster van de Marktplaats te tonen"
+fi = "Lukeakseen NFT:iden smaragdihinnat ja näyttääkseen huonekalun tarjoukset Kirpparin ikkunassa"
+tr = "NFT'lerin zümrüt fiyatını okumak ve bir mobinin tekliflerini Pazar Yeri penceresinde göstermek için"
 
 [package.metadata.plugin.permissions.web]
 hosts = ["api.immutable.com"]
