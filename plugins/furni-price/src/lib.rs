@@ -36,6 +36,8 @@ const REQUEST_PAUSE: i64 = 4;
 /// How long a count of the furni of the room is good, in seconds. The client gives all of them each time, which is a lot of work in a room
 /// with hundreds of the same one.
 const COUNTED: i64 = 10;
+/// How long the shop has to say which pages it has, after the button.
+const PAGES_WAIT: Duration = Duration::from_secs(8);
 /// How long the window of the marketplace has to get the list of the furni, before it is looked for once more.
 const LIST_WAIT: Duration = Duration::from_millis(2500);
 /// The order of the search in the window: what sells most goes first.
@@ -226,7 +228,16 @@ impl FurniPrice {
         } else {
             Page::Catalog.open();
             Shop.ask_pages();
+            // The pages put another wait in the place of this one.
+            self.showing_clock.after(PAGES_WAIT, Self::give_up_on_the_shop);
         }
+    }
+
+    /// The shop has not said which pages it has. The prices are asked for again, which waited for the window.
+    fn give_up_on_the_shop(&mut self) {
+        self.is_market_wanted = false;
+        self.showing = None;
+        Chat.notice("The shop does not answer. Try it again later");
     }
 
     fn open_page(&mut self) {

@@ -181,6 +181,44 @@ fn a_marketplace_that_does_not_answer_is_asked_once_more() {
 }
 
 #[test]
+fn a_shop_that_never_answers_does_not_stop_the_prices() {
+    let mut client = with_a_bus();
+    client.open_on(FurniPrice::OF_FURNI, BUS).click("market");
+    assert!(client.did(|| Shop.ask_pages()));
+    client.forget();
+    for _ in 0..30 {
+        client.wait(Duration::from_secs(1));
+        client.open_on(FurniPrice::OF_FURNI, BUS);
+    }
+    assert!(client.did(|| Chat.notice("The shop does not answer. Try it again later")), "{:?}", client.done());
+    assert!(searches(&client) > 0, "its price in emeralds is asked for again");
+
+    // The pages that arrive too late open nothing.
+    client.forget();
+    client.when(|| Hotel.text("shop.marketplace.title"), Some("Marketplace".to_owned()));
+    client.when(|| Hotel.text("shop.marketplace.my.public.offers"), None);
+    client.when(|| Hotel.text("shop.marketplace.my.private.offers"), None);
+    client.happens(ShopPages { pages: vec![page(40, "Marketplace", None, 0)] });
+    client.wait(Duration::from_secs(5));
+    assert!(!client.did(|| Shop.open(40)) && window_searches(&client) == 0);
+}
+
+#[test]
+fn a_shop_that_answers_is_not_said_to_be_silent() {
+    let mut client = with_a_lamp();
+    client.when(|| Page::Catalog.is_open(), true);
+    client.open_on(FurniPrice::OF_FURNI, LAMP).click("market");
+    client.wait(Duration::from_secs(3));
+    client.happens(ShopPages { pages: vec![page(40, "Marketplace", None, 0)] });
+    client.wait(Duration::from_secs(1));
+    assert!(client.did(|| Shop.open(40)));
+    window_looks_for(&mut client, "");
+    list_of_the_player_arrives(&mut client, &[]);
+    client.wait(Duration::from_secs(30));
+    assert!(!client.did(|| Chat.notice("The shop does not answer. Try it again later")));
+}
+
+#[test]
 fn a_shop_without_marketplace_says_so() {
     let mut client = with_a_lamp();
     client.open_on(FurniPrice::OF_FURNI, LAMP).click("market");
