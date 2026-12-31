@@ -20,6 +20,8 @@ In the settings of the plugin, turn off **Get the prices automatically** to have
 
 **Open the marketplace** opens the shop on the marketplace. A plugin cannot fill in its search, so write the name of the furni there.
 
+**See on SecureHabbo** is there for an NFT, or for a furni that has one. It opens the page of that NFT in your browser, after asking you. The plugin reads nothing from that page.
+
 A furni of the wall has the same in its information too, if your client is newer than 1.7.0. In the ones before, which let no plugin add to it, there is a small window: it opens when you select one and closes when you select something else. Put it where you like, and it stays there.
 
 ## NFTs

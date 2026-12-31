@@ -16,9 +16,9 @@ mod table;
 mod tests;
 
 use emeralds::{Emeralds, InList, Marketplace};
-use nft::{Nfts, dollars, in_credits, is_nft, sale_label};
+use nft::{Nfts, dollars, in_credits, is_nft, page_of, sale_label};
 use shop::{QUESTION, Reading, ShopPrice, written};
-use table::{NOTHING, Paper, Table, WAITING, fold_line, market_button, refresh_button};
+use table::{NOTHING, Paper, Table, WAITING, fold_line, market_button, refresh_button, secure_button};
 
 /// How long a price is good, in seconds: after that, it is asked for again when its furni is looked at.
 const FRESH: i64 = 120;
@@ -262,6 +262,11 @@ impl FurniPrice {
         }
         if market_button(ui) {
             self.open_market();
+        }
+        if let Some(nft) = nft.filter(|nft| self.nfts.is_outside(&nft.code))
+            && secure_button(ui)
+        {
+            Web.open(page_of(&nft.code));
         }
     }
 

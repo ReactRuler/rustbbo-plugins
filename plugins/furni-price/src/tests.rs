@@ -539,6 +539,29 @@ fn a_furni_says_what_its_nft_costs() {
 }
 
 #[test]
+fn a_button_opens_the_page_of_the_nft() {
+    let (mut client, _) = with_a_twin(None);
+    let address = nft::address_of(&format!("nft_{LAMP}"));
+    assert!(!client.open_on(FurniPrice::OF_FURNI, LAMP).shows("SecureHabbo"), "it is not known yet whether it has one");
+    client.page_answers(&address, STACKS);
+    client.open_on(FurniPrice::OF_FURNI, LAMP).click("secure");
+    let page = format!("https://www.securehabbo.com/market/nft_{LAMP}");
+    assert!(client.did(|| Web.open(&page)), "{:?}", client.done());
+
+    let mut client = with_a_bus();
+    client.page_answers(&nft::address_of(BUS), r#"{"result":[]}"#);
+    assert!(!client.open_on(FurniPrice::OF_FURNI, BUS).shows("SecureHabbo"), "it has no page");
+
+    for (code, page) in [
+        ("nft_rare_dragonlamp*1", "nft_a2_rare_dragonlamp"),
+        ("nft_rare_elephant_statue*1", "nft_A0_rarelephantsilver"),
+        ("nft_rare_colourable_dragonlamp*3", "nft_rare_colourable_dragonlamp_3"),
+    ] {
+        assert_eq!(nft::page_of(code), format!("https://www.securehabbo.com/market/{page}"));
+    }
+}
+
+#[test]
 fn an_nft_says_what_its_furni_costs() {
     let nft = format!("nft_{LAMP}");
     for id in [16620, 295] {

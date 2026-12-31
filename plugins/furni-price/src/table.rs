@@ -31,6 +31,9 @@ struct FoldOnLight;
 #[view("market.html")]
 struct MarketButton;
 
+#[view("secure.html")]
+struct SecureButton;
+
 #[view("refresh.html")]
 struct RefreshButton;
 
@@ -47,6 +50,13 @@ pub fn refresh_button(ui: &mut Ui, is_known: bool, is_waiting: bool) -> bool {
         view.refresh.text(if is_known { "Update prices" } else { "Get prices" });
         view.refresh.enable(!is_waiting);
         view.refresh.clicked()
+    })
+}
+
+pub fn secure_button(ui: &mut Ui) -> bool {
+    ui.view(|view: &mut SecureButton| {
+        view.secure.text("See on SecureHabbo");
+        view.secure.clicked()
     })
 }
 

@@ -33,6 +33,8 @@ fn dollars_of(price: &[u8]) -> Option<f64> {
 /// What an NFT costs in Immutable, in dollars.
 #[derive(Default, Clone, Copy)]
 pub struct Outside {
+    /// Whether it exists there: some NFTs of the hotel do not.
+    pub is_there: bool,
     pub lowest: Option<f64>,
     /// The last sale, and its day since 1970.
     pub sold: Option<(f64, i64)>,
@@ -54,7 +56,7 @@ impl Outside {
             let prices = json::items(json::value(trade, "price_details")?)?;
             Some((dollars_of(prices.first()?)?, day_of(date)?))
         });
-        Some(Self { lowest, sold })
+        Some(Self { is_there: !stacks.is_empty(), lowest, sold })
     }
 }
 
@@ -109,6 +111,10 @@ impl Nfts {
         known.answer.or_else(|| (now - known.asked >= PATIENCE).then_some(None))
     }
 
+    pub fn is_outside(&self, code: &str) -> bool {
+        self.outside.get(code).and_then(|known| known.answer.flatten()).is_some_and(|outside| outside.is_there)
+    }
+
     pub fn page(&mut self, page: &WebPage) {
         if let Some((_, waiting)) = self.outside.iter_mut().find(|(code, _)| address_of(code) == page.address) {
             waiting.answer = Some(if let Answer::Fine(body) = &page.answer { Outside::of(body) } else { None });
@@ -126,6 +132,11 @@ pub fn address_of(code: &str) -> String {
     let collections: String = COLLECTIONS.iter().map(|collection| format!("&contract_address={collection}")).collect();
     let traits = format!("%7B%22productCode%22%3A%7B%22values%22%3A%5B{codes}%5D%2C%22condition%22%3A%22eq%22%7D%7D");
     format!("https://api.immutable.com/v1/chains/imtbl-zkevm-mainnet/search/stacks?page_size=200&sort_by=cheapest_first{collections}&traits={traits}")
+}
+
+/// The page of an NFT in SecureHabbo, which uses the codes of Immutable. It is only opened for the player, and never read.
+pub fn page_of(code: &str) -> String {
+    format!("https://www.securehabbo.com/market/{}", other_code(code).map_or_else(|| code.replace('*', "_"), str::to_owned))
 }
 
 pub fn is_nft(code: &str) -> bool {
